@@ -234,12 +234,19 @@ class MediumApiService:
                         parsed = None
                         last_reason = f"invalid JSON ({ex})"
                     if parsed is not None and ((parsed.get("data") or {}).get("post")) is not None:
-                        response_data = parsed
-                        if attempt > 0:
-                            logger.info(
-                                f"GraphQL for {post_id} recovered on attempt {attempt + 1}/3"
-                            )
-                        break
+                        candidate = resolve_graphql_references(
+                            parsed["data"]["post"], parsed.get("data", {})
+                        )
+                        if _is_truncated_locked_preview(candidate):
+                            last_reason = "truncated locked preview (Medium soft-block)"
+                            has_soft_block = True
+                        else:
+                            response_data = parsed
+                            if attempt > 0:
+                                logger.info(
+                                    f"GraphQL for {post_id} recovered on attempt {attempt + 1}/3"
+                                )
+                            break
                     elif parsed is not None:
                         last_reason = "HTTP 200 with null post (Medium soft-block)"
                         has_soft_block = True
