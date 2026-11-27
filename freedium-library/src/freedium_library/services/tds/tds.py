@@ -44,6 +44,12 @@ _HEADER_RE = re.compile(r"<header\b[^>]*>.*?</header>", re.S | re.I)
 _FOOTER_RE = re.compile(r"<footer\b[^>]*>.*?</footer>", re.S | re.I)
 _PRE_BLOCK_RE = re.compile(r"<pre\b[^>]*>.*?</pre>", re.S | re.I)
 _LINE_SPAN_BOUNDARY_RE = re.compile(r"</span>(?=<span\b[^>]*\bline\b)", re.I)
+_CODE_HEADER_PRE_RE = re.compile(
+    r'<div\b[^>]*>\s*<span\b[^>]*>([a-zA-Z0-9_+#.-]+)</span>\s*<div\b[^>]*>\s*'
+    r'<button\b[^>]*aria-label="Copy code"[^>]*>.*?</button>\s*</div>\s*</div>\s*'
+    r'(<div\b[^>]*>\s*<div>\s*<pre\b[^>]*>)\s*<code>',
+    re.S | re.I,
+)
 _META_DESC_RE = re.compile(
     r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)["\']',
     re.I,
@@ -173,6 +179,7 @@ class TdsService(BaseService):
         Shiki <span class="line"> code lines so mdream preserves code formatting."""
         cleaned = _HEADER_RE.sub("", body_html)
         cleaned = _FOOTER_RE.sub("", cleaned)
+        cleaned = _CODE_HEADER_PRE_RE.sub(r'\2<code class="language-\1">', cleaned)
         return _PRE_BLOCK_RE.sub(
             lambda m: _LINE_SPAN_BOUNDARY_RE.sub("</span>\n", m.group(0)),
             cleaned,

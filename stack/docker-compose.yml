@@ -27,7 +27,7 @@ services:
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=0
     healthcheck:
-      test: ["CMD-SHELL", "curl -fs --max-time 3 https://www.cloudflare.com/cdn-cgi/trace | grep -q -E 'warp=(on|plus)' || exit 1"]
+      test: ["CMD-SHELL", "curl -fs --max-time 8 https://www.cloudflare.com/cdn-cgi/trace | grep -q -E 'warp=(on|plus)' || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -275,6 +275,13 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    healthcheck:
+      # Override Dockerfile's :7080/healthz check — scheduler runs taskiq, not uvicorn.
+      test: ["CMD", "python3", "-c", "import os; assert any('taskiq' in open(f'/proc/{p}/cmdline','rb').read().decode('latin1','ignore') for p in os.listdir('/proc') if p.isdigit())"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     networks:
       - freedium_obs_net
     restart: unless-stopped

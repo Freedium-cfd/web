@@ -68,10 +68,13 @@ def test_clean_article_html_strips_chrome_and_preserves_code_newlines() -> None:
     raw = (
         '<article><header><h1>Title</h1></header>'
         '<p>Body</p>'
-        '<pre><code><span class="line">import math</span><span class="line">print(1)</span></code></pre>'
+        '<div><span>python</span><div><button aria-label="Copy code"><svg></svg></button></div></div>'
+        '<div><div><pre><code><span class="line">import math</span><span class="line">print(1)</span></code></pre></div></div>'
         '<footer>Write for TDS</footer></article>'
     )
     cleaned = TdsService._clean_article_html(raw)
     assert "<header>" not in cleaned
     assert "Write for TDS" not in cleaned
+    assert '<code class="language-python">' in cleaned
+    assert "<span>python</span>" not in cleaned
     assert '<span class="line">import math</span>\n<span class="line">print(1)</span>' in cleaned
