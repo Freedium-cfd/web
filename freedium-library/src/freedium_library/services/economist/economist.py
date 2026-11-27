@@ -14,6 +14,7 @@ from loguru import logger
 from freedium_library.services.base import BaseService
 from freedium_library.services.economist import client as eco_client
 from freedium_library.utils.http import CurlRequest
+from freedium_library.utils.http.client.config import RequestConfig, RequestProxyConfig
 from freedium_library.utils.url import escape_html as _esc, normalize_url as _normalize_url
 
 _ECO_IMG_PREFIX = "https://www.economist.com/cdn-cgi/image/"
@@ -30,10 +31,15 @@ def _is_economist_url(url: str) -> bool:
 
 class EconomistService(BaseService):
 
-    def __init__(self, request: CurlRequest | None = None, mdream_url: str = "http://mdream:8085") -> None:
+    def __init__(
+        self,
+        request: CurlRequest | None = None,
+        proxy: str | RequestProxyConfig | None = None,
+        mdream_url: str = "http://mdream:8085",
+    ) -> None:
         # One client per service (services are singletons), so the session and
         # its connection pool are reused across renders.
-        self._request = request or CurlRequest(persistent=True)
+        self._request = request or CurlRequest(config=RequestConfig.with_proxy(proxy), persistent=True)
         self._mdream_url = mdream_url.rstrip("/")
 
     def _is_valid(self, path: str) -> bool:

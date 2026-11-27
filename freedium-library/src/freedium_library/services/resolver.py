@@ -160,7 +160,7 @@ def build_service_resolver(
     if EconomistConfig().ENABLED:
         from freedium_library.services.economist import EconomistService
 
-        resolver.register("economist", EconomistService())
+        resolver.register("economist", EconomistService(proxy=proxy))
         logger.info("Economist service registered")
 
     if ReutersConfig().ENABLED:
