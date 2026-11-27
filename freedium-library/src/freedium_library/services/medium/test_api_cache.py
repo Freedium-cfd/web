@@ -103,3 +103,30 @@ async def test_cache_write_failure_does_not_break_response(fake_mongo, monkeypat
     result = await service.query_post_by_id("p")
 
     assert result == fake_response
+
+
+@pytest.mark.asyncio
+async def test_truncated_locked_preview_skips_cache(fake_mongo, monkeypatch):
+    """Truncated locked previews must not poison L1 post_cache."""
+    truncated = {
+        "id": "locked_1",
+        "isLocked": True,
+        "readingTime": 8.0,
+        "content": {
+            "bodyModel": {
+                "paragraphs": [{"type": "P", "text": "Short preview"}] * 5
+            }
+        },
+    }
+    fetch_mock = AsyncMock(return_value=truncated)
+
+    service = _make_service(cache=fake_mongo)
+    monkeypatch.setattr(service, "query_post_graphql", fetch_mock)
+
+    r1 = await service.query_post_by_id("locked_1")
+    r2 = await service.query_post_by_id("locked_1")
+
+    assert r1 == truncated
+    assert r2 == truncated
+    # Not cached, so both calls hit Medium
+    assert fetch_mock.await_count == 2

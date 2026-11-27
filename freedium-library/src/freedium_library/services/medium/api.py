@@ -32,6 +32,25 @@ _RETRY_USER_AGENTS = (
 _RETRY_CLIENT_NAMES = ("android", "ios", "web")
 
 
+def _is_truncated_locked_preview(post: "GraphQLPost | dict[str, Any]") -> bool:
+    """Detect paywall-truncated previews so they don't poison L1 post_cache."""
+    if isinstance(post, dict):
+        is_locked = bool(post.get("isLocked"))
+        reading_time = float(post.get("readingTime") or 0)
+        bm = (post.get("content") or {}).get("bodyModel") or {}
+        paras = bm.get("paragraphs") or []
+        text_len = sum(len((p.get("text") or "")) for p in paras if isinstance(p, dict))
+    else:
+        is_locked = bool(post.isLocked)
+        reading_time = float(post.readingTime or 0)
+        bm = post.content.bodyModel if post.content else None
+        paras = bm.paragraphs if bm and bm.paragraphs else []
+        text_len = sum(len(p.text or "") for p in paras)
+    if not is_locked or reading_time < 3.0:
+        return False
+    return len(paras) <= 10 or text_len < 1500
+
+
 def resolve_graphql_references(data: Any, root_data: dict[str, Any]) -> Any:
     """
     Recursively resolve GraphQL __ref references in the data structure.
@@ -121,23 +140,28 @@ class MediumApiService:
         result = await self.query_post_graphql(post_id)
 
         if self.cache is not None and result is not None:
-            try:
-                if isinstance(result, GraphQLPost):
-                    envelope = {"_shape": "model", "data": result.model_dump(mode="json")}
-                elif isinstance(result, dict):
-                    envelope = {"_shape": "dict", "data": result}
-                else:
-                    envelope = None
-                if envelope is not None:
-                    from freedium_library.tasks.cache import write_graphql_cache
-                    serialized = _json.dumps(envelope)
-                    try:
-                        await write_graphql_cache.kiq(post_id, serialized if isinstance(serialized, str) else serialized.decode())
-                    except Exception:
-                        # Broker down — write synchronously as fallback
-                        await self.cache.apush(post_id, envelope)
-            except Exception as ex:  # noqa: BLE001 — cache write errors must not break render
-                logger.warning(f"Cache write failed for {post_id}: {ex}")
+            if _is_truncated_locked_preview(result):
+                logger.warning(
+                    f"Skipping L1 cache write for {post_id}: truncated locked preview"
+                )
+            else:
+                try:
+                    if isinstance(result, GraphQLPost):
+                        envelope = {"_shape": "model", "data": result.model_dump(mode="json")}
+                    elif isinstance(result, dict):
+                        envelope = {"_shape": "dict", "data": result}
+                    else:
+                        envelope = None
+                    if envelope is not None:
+                        from freedium_library.tasks.cache import write_graphql_cache
+                        serialized = _json.dumps(envelope)
+                        try:
+                            await write_graphql_cache.kiq(post_id, serialized if isinstance(serialized, str) else serialized.decode())
+                        except Exception:
+                            # Broker down — write synchronously as fallback
+                            await self.cache.apush(post_id, envelope)
+                except Exception as ex:  # noqa: BLE001 — cache write errors must not break render
+                    logger.warning(f"Cache write failed for {post_id}: {ex}")
 
         return result
 
