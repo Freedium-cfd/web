@@ -40,6 +40,10 @@ _JSON_LD_RE = re.compile(
 )
 _ARTICLE_RE = re.compile(r"<article\b[^>]*>.*?</article>", re.S | re.I)
 _MAIN_RE = re.compile(r"<main\b[^>]*>.*?</main>", re.S | re.I)
+_HEADER_RE = re.compile(r"<header\b[^>]*>.*?</header>", re.S | re.I)
+_FOOTER_RE = re.compile(r"<footer\b[^>]*>.*?</footer>", re.S | re.I)
+_PRE_BLOCK_RE = re.compile(r"<pre\b[^>]*>.*?</pre>", re.S | re.I)
+_LINE_SPAN_BOUNDARY_RE = re.compile(r"</span>(?=<span\b[^>]*\bline\b)", re.I)
 _META_DESC_RE = re.compile(
     r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)["\']',
     re.I,
@@ -155,12 +159,24 @@ class TdsService(BaseService):
 
         m_body = _ARTICLE_RE.search(page_html) or _MAIN_RE.search(page_html)
         body_html = m_body.group(0) if m_body else page_html
+        body_html = self._clean_article_html(body_html)
         body_md = await self._to_markdown(body_html)
         if len(body_md.strip()) < 100:
             raise UnsupportedContentError("No renderable body in Towards Data Science page")
 
         markdown = self._frontmatter(meta, url) + body_md
         return markdown.replace(_TDS_IMG_PREFIX, "/img/tds/")
+
+    @staticmethod
+    def _clean_article_html(body_html: str) -> str:
+        """Strip duplicate article <header>/<footer> and restore newlines between
+        Shiki <span class="line"> code lines so mdream preserves code formatting."""
+        cleaned = _HEADER_RE.sub("", body_html)
+        cleaned = _FOOTER_RE.sub("", cleaned)
+        return _PRE_BLOCK_RE.sub(
+            lambda m: _LINE_SPAN_BOUNDARY_RE.sub("</span>\n", m.group(0)),
+            cleaned,
+        )
 
     async def _to_markdown(self, body_html: str) -> str:
         try:
