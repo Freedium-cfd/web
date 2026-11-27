@@ -120,6 +120,7 @@ def build_service_resolver(
         NytConfig,
         QuoraConfig,
         ReutersConfig,
+        TdsConfig,
         WapoConfig,
     )
 
@@ -184,6 +185,13 @@ def build_service_resolver(
             QuoraService(proxy=proxy, flaresolverr_url=quora_cfg.FLARESOLVERR_URL),
         )
         logger.info("Quora service registered")
+
+    if TdsConfig().ENABLED:
+        from freedium_library.services.tds import TdsService
+
+        tds_cfg = TdsConfig()
+        resolver.register("tds", TdsService(proxy=proxy, mdream_url=tds_cfg.MDREAM_URL))
+        logger.info("TDS service registered")
 
     if MediumConfig().ENABLED:
         if medium_service is None:

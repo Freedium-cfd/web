@@ -118,6 +118,7 @@ _IMG_SOURCES: dict[str, str] = {
     "ft": "https://images.ft.com/",
     "ft-cdn": "https://d1e00ek4ebabms.cloudfront.net/",
     "quora": "https://qph.cf2.quoracdn.net/",
+    "tds": "https://assets.insightmediagroup.io/",
 }
 
 

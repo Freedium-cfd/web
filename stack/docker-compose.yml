@@ -92,6 +92,8 @@ services:
       - REUTERS_ENABLED=${REUTERS_ENABLED:-false}
       - BBG_ENABLED=${BBG_ENABLED:-false}
       - QUORA_ENABLED=${QUORA_ENABLED:-false}
+      - TDS_ENABLED=${TDS_ENABLED:-false}
+      - TDS_MDREAM_URL=http://mdream:8085
       - FLARESOLVERR_URL=${FLARESOLVERR_URL:-http://flaresolverr:8191}
       - NYT_ENABLED=${NYT_ENABLED:-false}
       - NYT_SIGNING_KEY=${NYT_SIGNING_KEY:-}
@@ -229,6 +231,8 @@ services:
       - REUTERS_ENABLED=${REUTERS_ENABLED:-false}
       - BBG_ENABLED=${BBG_ENABLED:-false}
       - QUORA_ENABLED=${QUORA_ENABLED:-false}
+      - TDS_ENABLED=${TDS_ENABLED:-false}
+      - TDS_MDREAM_URL=http://mdream:8085
       - FLARESOLVERR_URL=${FLARESOLVERR_URL:-http://flaresolverr:8191}
       - NYT_ENABLED=${NYT_ENABLED:-false}
       - NYT_SIGNING_KEY=${NYT_SIGNING_KEY:-}

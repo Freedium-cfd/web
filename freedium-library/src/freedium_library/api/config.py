@@ -136,6 +136,15 @@ class WapoConfig(BaseConfig):
     ENABLED: bool = Field(default=False)
 
 
+class TdsConfig(BaseConfig):
+    """Towards Data Science (towardsdatascience.com). Off by default — flip TDS_ENABLED=true."""
+
+    model_config = BaseSettingsConfigDict(env_prefix="TDS_")
+
+    ENABLED: bool = Field(default=False)
+    MDREAM_URL: str = Field(default="http://mdream:8085")
+
+
 class QuoraConfig(BaseConfig):
     """Quora service. Off by default — flip QUORA_ENABLED=true."""
 
