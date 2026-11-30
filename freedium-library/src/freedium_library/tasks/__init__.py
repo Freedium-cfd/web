@@ -18,6 +18,7 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 result_backend = RedisAsyncResultBackend(
     redis_url=REDIS_URL,
     keep_results=True,
+    result_ex_time=300,
 )
 
 broker = ListQueueBroker(url=REDIS_URL).with_result_backend(result_backend)

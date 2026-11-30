@@ -57,3 +57,14 @@ def test_frontmatter_handles_missing_fields() -> None:
     fm = NytService._frontmatter({}, "https://www.nytimes.com/2026/06/22/us/x.html")
     assert "title: Untitled" in fm
     assert "The New York Times" in fm  # author fallback
+
+
+@pytest.mark.asyncio
+async def test_archives_rejected_without_network() -> None:
+    from freedium_library.services.nyt.nyt import NytUnsupportedError
+
+    svc = _svc()
+    with pytest.raises(NytUnsupportedError, match="archive"):
+        await svc._arender(
+            "https://www.nytimes.com/1952/08/25/archives/added-wool-duty-proposed.html"
+        )

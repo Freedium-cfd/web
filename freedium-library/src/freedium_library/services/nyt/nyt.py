@@ -36,6 +36,7 @@ _NYT_ARTICLE_RE = re.compile(
     r"(\d{4}/\d{2}/\d{2}/|article/|recipes?/|wirecutter/)[^?#]+",
     re.IGNORECASE,
 )
+_NYT_ARCHIVE_RE = re.compile(r"/\d{4}/\d{2}/\d{2}/archives/", re.IGNORECASE)
 _STATIC01_RE = re.compile(r"https?://static01\.nyt\.com/", re.IGNORECASE)
 # Short per-article author bio + datelines, rendered in hybridBody only
 # ("<author> covers <beat>. He/She reported from <city>." for each author).
@@ -79,6 +80,8 @@ class NytService(BaseService):
         arender_with_frontmatter() defaults to this, which is what the render
         handler calls for non-medium services."""
         url = _normalize_url(path)
+        if _NYT_ARCHIVE_RE.search(url):
+            raise NytUnsupportedError("NYT TimesMachine archive pages have no text body")
         # Blocking client (curl_cffi) — run in a thread so it never stalls the
         # loop. article_structured returns TYPED body blocks (paragraphs,
         # headings, ImageBlocks with full crop URLs) — so inline images resolve
