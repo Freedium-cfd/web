@@ -13,6 +13,7 @@ from loguru import logger
 
 from freedium_library.services.base import BaseService
 from freedium_library.services.economist import client as eco_client
+from freedium_library.services.exceptions import UnsupportedContentError, UpstreamBlockedError
 from freedium_library.utils.http import CurlRequest
 from freedium_library.utils.http.client.config import RequestConfig, RequestProxyConfig
 from freedium_library.utils.url import escape_html as _esc, normalize_url as _normalize_url
@@ -53,19 +54,24 @@ class EconomistService(BaseService):
         request = self._request
 
         # Try GraphQL first (standard articles → full body).
+        # Propagate UpstreamBlockedError (502) directly — never fall back to
+        # web HTML on GraphQL blocks, because web HTML returns a 1-paragraph
+        # paywall stub that would permanently poison rendered_cache.
         data: dict = {}
         try:
             data = await eco_client.fetch_article(request, url)
+        except UpstreamBlockedError:
+            raise
         except Exception as exc:
             logger.debug(f"Economist fetch_article failed: {exc}")
 
         body_md = self._body_to_markdown(data.get("body") or []) if data else ""
-        # If body is empty (interactive/insider/video), fall back to the
-        # web page HTML → mdream conversion.
-        if len(body_md) < 50:
+        # Only fall back to web HTML → mdream for interactive pages (not
+        # paywalled standard articles).
+        if len(body_md) < 50 and "/interactive/" in url.lower():
             body_md = await self._web_fallback(request, url)
         if len(body_md) < 50:
-            raise ValueError("no renderable body")
+            raise UnsupportedContentError("no renderable body")
 
         markdown = self._frontmatter(data, url) + body_md
         markdown = markdown.replace(_ECO_IMG_PREFIX, "/img/economist/")

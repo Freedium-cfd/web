@@ -9,6 +9,7 @@ support, proper lifecycle).
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -20,6 +21,7 @@ from typing import Any
 
 from loguru import logger
 
+from freedium_library.services.exceptions import UpstreamBlockedError
 from freedium_library.utils.http import CurlRequest
 
 GRAPHQL_URL = "https://api.economist.com/teg/content/b2c-mobile/cp2-gateway/graphql"
@@ -100,19 +102,43 @@ async def fetch_web_html(request: CurlRequest, url: str) -> str:
 
 
 async def fetch_article(request: CurlRequest, url: str) -> dict[str, Any]:
-    """Try GraphQL first, fall back to web scraping."""
-    try:
-        art = await fetch_via_graphql(request, url)
-        if art and (art.get("body") or art.get("headline")):
-            art["_method"] = "graphql"
-            return art
-    except Exception as exc:
-        logger.debug(f"Economist GraphQL failed: {exc}")
-    try:
-        art = await fetch_via_web(request, url)
-        if art:
-            art["_method"] = "web"
-            return art
-    except Exception as exc:
-        logger.debug(f"Economist web fallback failed: {exc}")
-    raise ValueError("Could not fetch Economist article via either method")
+    """Fetch via HMAC-signed GraphQL with retry.
+
+    Never falls back to __NEXT_DATA__ on GraphQL HTTP/network failures for
+    standard articles: web scraping returns a 1-paragraph paywall stub that
+    would permanently poison rendered_cache. Only falls back when GraphQL
+    cleanly returns no article (e.g. /interactive/ layouts).
+    """
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            art = await fetch_via_graphql(request, url)
+            if art and art.get("body"):
+                art["_method"] = "graphql"
+                return art
+            # GraphQL succeeded (200) but returned no body (e.g. interactive).
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+            logger.debug(f"Economist GraphQL attempt {attempt + 1}/2 failed: {exc}")
+            if attempt == 0:
+                await asyncio.sleep(0.5)
+
+    if last_exc is not None:
+        raise UpstreamBlockedError(
+            f"The Economist GraphQL temporarily blocked or unreachable ({last_exc})"
+        ) from last_exc
+
+    # Non-standard page (GraphQL returned empty): allow web fallback only for
+    # interactive/non-article pages; standard articles with empty GraphQL body
+    # should not be cached as paywall stubs.
+    if "/interactive/" in url.lower():
+        try:
+            art = await fetch_via_web(request, url)
+            if art:
+                art["_method"] = "web"
+                return art
+        except Exception as exc:
+            logger.debug(f"Economist web fallback failed: {exc}")
+    return {}
