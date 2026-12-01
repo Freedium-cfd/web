@@ -17,6 +17,22 @@ _DEFAULT_BUFFER_SIZE = 200
 _SORTED_SET_KEY = "freedium:recent_posts"
 _HASH_KEY = "freedium:recent_posts_data"
 
+# Atomically add/update post metadata and evict overflow IDs from BOTH the
+# sorted set and the metadata hash so freedium:recent_posts_data never leaks.
+_RECORD_LUA = """
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
+redis.call('HSET', KEYS[2], ARGV[2], ARGV[3])
+local n = redis.call('ZCARD', KEYS[1])
+local max_sz = tonumber(ARGV[4])
+if n > max_sz then
+  local popped = redis.call('ZPOPMIN', KEYS[1], n - max_sz)
+  for i = 1, #popped, 2 do
+    redis.call('HDEL', KEYS[2], popped[i])
+  end
+end
+return 1
+"""
+
 
 class RecentPostsService:
     """Redis-backed ring buffer of recently rendered posts.
@@ -51,13 +67,17 @@ class RecentPostsService:
             return
 
         try:
-            pipe = self._redis.pipeline()
             now = post.unlocked_at or int(time.time() * 1000)
-            pipe.zadd(_SORTED_SET_KEY, {post.post_id: now})
-            pipe.hset(_HASH_KEY, post.post_id, post.model_dump_json())
-            # Trim oldest entries beyond max_size
-            pipe.zremrangebyrank(_SORTED_SET_KEY, 0, -(self._max_size + 1))
-            await pipe.execute()
+            await self._redis.eval(
+                _RECORD_LUA,
+                2,
+                _SORTED_SET_KEY,
+                _HASH_KEY,
+                str(now),
+                post.post_id,
+                post.model_dump_json(),
+                str(self._max_size),
+            )
             logger.debug(f"RecentPostsService: recorded {post.post_id}")
         except Exception as exc:
             logger.warning(f"RecentPostsService.record failed: {exc!r}")

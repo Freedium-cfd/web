@@ -10,6 +10,11 @@ from __future__ import annotations
 
 import httpx
 
+from freedium_library.services.exceptions import (
+    ArticleNotFoundError,
+    UnsupportedContentError,
+)
+
 CONTENT_API = (
     "https://rainbowapi-a.wpdigital.net/rainbow-data-service/rainbow/"
     "content-by-url.json"
@@ -34,5 +39,9 @@ async def fetch_article(url: str, timeout: int = 30) -> dict:
             headers=HEADERS,
             timeout=timeout,
         )
+        if resp.status_code == 404:
+            raise ArticleNotFoundError("Washington Post article not found")
+        if resp.status_code == 415:
+            raise UnsupportedContentError("Washington Post content type not supported")
         resp.raise_for_status()
         return resp.json()

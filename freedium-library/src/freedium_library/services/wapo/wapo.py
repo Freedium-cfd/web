@@ -22,11 +22,12 @@ from freedium_library.services.wapo import client as wapo_client
 from freedium_library.utils.url import escape_html as _esc, normalize_url as _normalize_url
 
 # washingtonpost.com article URLs (various section/blog/year patterns).
-# Excludes non-article pages (/video/, /photography/, /podcasts/).
+# Excludes non-article / Rainbow-415 surfaces (video, photography, podcasts,
+# games, crosswords, arcio RSS feeds, pre-Arc archive, polling XML, interactive).
 _WAPO_ARTICLE_RE = re.compile(
     r"^https?://(www\.)?washingtonpost\.com/"
-    r"(?!video/|photography/|podcasts/|games/|crosswords/)"
-    r"[a-z0-9-]+/",
+    r"(?!video/|photography/|podcasts/|games/|crosswords/|arcio/|archive/|page/|[^?#]*/interactive/)"
+    r"[a-z0-9-]+/(?!.*\.(?:xml|rss)(?:[?#]|$))",
     re.IGNORECASE,
 )
 
