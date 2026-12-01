@@ -8,6 +8,7 @@ interface RenderResponse {
 	// TaskIQ worker and returned {task_id, cache_status:"pending"}. On a
 	// synchronous render / cache hit this is null or absent.
 	task_id?: string | null;
+	compiled?: { html: string; article: unknown } | null;
 }
 
 type RenderApiResponse = RenderResponse;
@@ -115,4 +116,25 @@ export async function render(
 	}
 
 	return response;
+}
+
+export async function saveCompiledHtml(
+	content: string,
+	html: string,
+	article: unknown,
+): Promise<void> {
+	const secret = process.env.PDF_SERVICE_SECRET ?? process.env.PDF_INTERNAL_SECRET ?? "";
+	if (!secret) return;
+	try {
+		await apiFetch("/render/compiled", {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"X-Internal-Secret": secret,
+			},
+			body: JSON.stringify({ content, html, article }),
+		});
+	} catch {
+		// Best-effort cache warm — never fail a render over it.
+	}
 }

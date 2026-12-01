@@ -1,4 +1,4 @@
-import { render } from "@/services";
+import { render, saveCompiledHtml } from "@/services";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
@@ -6,6 +6,7 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeStringify from "rehype-stringify";
 import { createHighlighter, type HighlighterGeneric, type BundledLanguage, type BundledTheme } from "shiki";
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { visit } from "unist-util-visit";
 import { toHtml } from "hast-util-to-html";
 import { h, s } from "hastscript";
@@ -52,6 +53,9 @@ import { bundledLanguages } from "shiki";
 const HIGHLIGHT_CONFIG = {
 	themes: ["github-light", "github-dark"],
 	langs: Object.keys(bundledLanguages),
+	// Use JS RegExp engine instead of Oniguruma WASM so Shiki memory lives inside
+	// V8's GC-managed heap rather than unbounded off-heap WASM linear memory.
+	engine: createJavaScriptRegexEngine({ forgiving: true }),
 };
 
 // Sanitize schema for the article body. Extends rehype-sanitize's default
@@ -135,18 +139,13 @@ const CODE_ATTRIBUTES: Record<string, string> = {
 	"data-ms-editor": "false",
 };
 
-let highlighterInstance: HighlighterGeneric<BundledLanguage, BundledTheme> | null = null;
+let highlighterPromise: Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> | null = null;
 
-// TODO: are we optimizing shiki loading by making it a singleton?
-// (Process-wide singleton currently holds every bundled language's grammar
-//  in memory. Revisit whether that's the right trade-off vs. lazy per-lang
-//  loading or a smaller curated language set.)
 async function getHighlighter(): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> {
-	if (!highlighterInstance) {
-		highlighterInstance = await createHighlighter(HIGHLIGHT_CONFIG);
-		await highlighterInstance.loadLanguage(...Object.keys(bundledLanguages));
+	if (!highlighterPromise) {
+		highlighterPromise = createHighlighter(HIGHLIGHT_CONFIG);
 	}
-	return highlighterInstance;
+	return highlighterPromise;
 }
 
 /** codeToHtml wrapper that falls back to "text" for unsupported languages.
@@ -523,6 +522,21 @@ export async function renderArticle(
 	const renderResult = await render(slug, true, options.clientUa);
 	if (!renderResult) throw new Error("ARTICLE_NOT_FOUND");
 
+	if (mode === "web" && renderResult.compiled?.html) {
+		let bodyMarkdown = renderResult.markdown;
+		try {
+			bodyMarkdown = FrontMatter(renderResult.markdown).body;
+		} catch {
+			// ignore frontmatter parse errors on fast path
+		}
+		return {
+			html: renderResult.compiled.html,
+			markdown: bodyMarkdown,
+			article: (renderResult.compiled.article as ArticleMetadata | null) ?? null,
+			cacheStatus: renderResult.cache_status ?? "miss",
+		};
+	}
+
 	let article: ArticleMetadata | null = null;
 	let markdownContent = renderResult.markdown;
 	// Headings collected from the actual rendered HTML (correct rehype-slug ids
@@ -718,6 +732,10 @@ export async function renderArticle(
 			(full, escaped) =>
 				renderedByAttr.has(escaped) ? `data-caption="${renderedByAttr.get(escaped)}"` : full,
 		);
+	}
+
+	if (mode === "web" && article) {
+		void saveCompiledHtml?.(slug, html, article);
 	}
 
 	return {

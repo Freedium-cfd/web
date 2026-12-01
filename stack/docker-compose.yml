@@ -307,10 +307,10 @@ services:
       context: ../new-web
       dockerfile: Dockerfile
     deploy:
-      replicas: 3
+      replicas: 2
       resources:
         limits:
-          memory: 450m
+          memory: 700m
     environment:
       # API via Traefik internal entrypoint (:7090), NOT backend directly.
       # Traefik load-balances + health-checks the 2 backend replicas, and web

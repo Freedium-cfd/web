@@ -1,14 +1,18 @@
 import asyncio
+import hmac
+import re
 import time
+from typing import Any
 
 from beartype import beartype
 from dependency_injector.wiring import Provide, inject
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from loguru import logger
 from pydantic import BaseModel
 
 from freedium_library.api.blocked_domains import is_blocked_domain
+from freedium_library.api.config import APIConfig
 from freedium_library.api.error_log import log_errored_link, log_successful_render
 from freedium_library.api.metrics import (
     ARTICLE_RENDER,
@@ -44,6 +48,15 @@ class RenderResponse(BaseModel):
     service: str = ""
     cache_status: str = "miss"
     task_id: str | None = None  # set when render is dispatched to TaskIQ (202)
+    compiled: dict[str, Any] | None = None  # cached compiled {html, article} for web mode
+
+
+class CompiledCacheRequest(BaseModel):
+    """Internal request to attach compiled web HTML + metadata to an L2 entry."""
+
+    content: str
+    html: str
+    article: dict[str, Any] | None = None
 
 
 async def _record_recent(
@@ -185,6 +198,7 @@ async def render_universal(
                     markdown=data["markdown"],
                     service=data["service"],
                     cache_status=cache_status,
+                    compiled=data.get("compiled"),
                 )
         except Exception:
             pass  # treat L2 read failure as a miss
@@ -511,6 +525,45 @@ def register_render_router(router: APIRouter) -> None:
             "cold-cache render. Returns {status:'pending'} until the worker "
             "finishes, then {markdown,service,status:'done'} or {status:'error'}."
         ),
+        tags=["render"],
+    )
+
+    _expected_secret = APIConfig().PDF_INTERNAL_SECRET
+
+    async def _store_compiled_html(
+        req: CompiledCacheRequest,
+        http_request: Request,
+        x_internal_secret: str = Header(..., alias="X-Internal-Secret"),
+    ):
+        if not hmac.compare_digest(x_internal_secret, _expected_secret):
+            raise HTTPException(status_code=403, detail="Forbidden")
+
+        key = re.sub(r"^(https?):/+", r"\1://", req.content.strip())
+        rendered_cache = getattr(http_request.app.state, "rendered_cache", None)
+        if rendered_cache is None:
+            return {"stored": False}
+
+        import json as _json
+
+        try:
+            cached = await rendered_cache.apull(key)
+            if cached is None:
+                return {"stored": False}
+            data = _json.loads(cached.value)
+            if not isinstance(data, dict) or "markdown" not in data:
+                return {"stored": False}
+            data["compiled"] = {"html": req.html, "article": req.article}
+            await rendered_cache.apush(key, data)
+            return {"stored": True}
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"Failed to store compiled HTML for {key}: {exc}")
+            return {"stored": False}
+
+    render_router.add_api_route(
+        "/compiled",
+        endpoint=_store_compiled_html,
+        methods=["POST"],
+        summary="Store compiled web HTML in L2 cache (internal)",
         tags=["render"],
     )
 

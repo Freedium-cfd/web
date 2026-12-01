@@ -5,6 +5,7 @@ import { renderArticle } from "./articleRenderer";
 // `renderArticle` calls render() from @/services to fetch markdown. Mock it.
 vi.mock("@/services", () => ({
     render: vi.fn(async () => ({ markdown: sampleMd })),
+    saveCompiledHtml: vi.fn(async () => {}),
 }));
 
 describe("renderArticle (web mode)", () => {
