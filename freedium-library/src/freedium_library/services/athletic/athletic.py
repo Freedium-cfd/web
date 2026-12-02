@@ -10,6 +10,7 @@ Images live on static01.nyt.com, so the NYT image proxy already covers them.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 import httpx
@@ -23,6 +24,10 @@ from freedium_library.utils.url import normalize_url as _normalize_url
 
 # Same CDN the NYT service uses — reuse its /img source rather than adding one.
 _NYT_IMG_PREFIX = "https://static01.nyt.com/"
+_NON_ARTICLE_PATH_RE = re.compile(
+    r"/(?:team|standings|schedule|scores|odds|roster|player|author|tag|live-blog)/",
+    re.IGNORECASE,
+)
 
 
 def _is_athletic_url(url: str) -> bool:
@@ -71,6 +76,8 @@ class AthleticService(BaseService):
 
     async def _arender(self, path: str) -> str:
         url = _normalize_url(path)
+        if _NON_ARTICLE_PATH_RE.search(url):
+            raise UnsupportedContentError("Athletic hub/team pages have no article body")
         article = await athletic_client.fetch_article(self._request, url)
 
         body_html = article.get("article_body") or ""

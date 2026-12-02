@@ -7,11 +7,42 @@ request handler — failures are logged but never propagate to the user.
 A RedisAsyncResultBackend is configured so callers can wait for results
 via task.wait_result() or poll via result_backend.get_result(task_id).
 """
-from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend
-from taskiq import TaskiqScheduler
+from collections.abc import AsyncGenerator
+import asyncio
 import os
 
+from loguru import logger
+from redis.asyncio import Redis
+from redis.exceptions import (
+    ConnectionError as RedisConnectionError,
+    TimeoutError as RedisTimeoutError,
+)
+from taskiq import TaskiqScheduler
+from taskiq_redis import ListQueueBroker, RedisAsyncResultBackend
+
 from freedium_library.tasks.schedule_source import BrokerScheduleSource
+
+
+class ResilientListQueueBroker(ListQueueBroker):
+    """ListQueueBroker with bounded brpop + TimeoutError recovery.
+
+    Upstream ListQueueBroker calls brpop(timeout=0) and only catches
+    ConnectionError; in redis-py, TimeoutError inherits from RedisError,
+    so any socket read timeout crashes TaskIQ's prefetcher and kills workers.
+    """
+
+    async def listen(self) -> AsyncGenerator[bytes, None]:
+        while True:
+            try:
+                async with Redis(connection_pool=self.connection_pool) as redis_conn:
+                    brpop_result = await redis_conn.brpop([self.queue_name], timeout=30)  # type: ignore[misc]
+                    if brpop_result is None:
+                        continue
+                    yield brpop_result[1]
+            except (OSError, RedisConnectionError, RedisTimeoutError) as exc:
+                logger.warning(f"Redis broker listen error ({type(exc).__name__}): {exc}")
+                await asyncio.sleep(1)
+
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
@@ -19,9 +50,17 @@ result_backend = RedisAsyncResultBackend(
     redis_url=REDIS_URL,
     keep_results=True,
     result_ex_time=300,
+    socket_timeout=15,
+    socket_keepalive=True,
+    health_check_interval=30,
 )
 
-broker = ListQueueBroker(url=REDIS_URL).with_result_backend(result_backend)
+broker = ResilientListQueueBroker(
+    url=REDIS_URL,
+    socket_timeout=40,
+    socket_keepalive=True,
+    health_check_interval=30,
+).with_result_backend(result_backend)
 
 # BrokerScheduleSource reads scheduled tasks directly from the broker's
 # in-memory registry (where @broker.task(schedule=[...]) stores them in

@@ -15,6 +15,7 @@ import json
 import re
 from typing import Any
 
+from freedium_library.services.exceptions import UnsupportedContentError
 from freedium_library.utils.http import CurlRequest
 
 # Browser UA + a search referrer: The Athletic serves the un-gated payload to
@@ -50,10 +51,10 @@ async def fetch_article(request: CurlRequest, url: str) -> dict[str, Any]:
 
     m = _NEXT_DATA_RE.search(resp.text)
     if not m:
-        raise ValueError("no __NEXT_DATA__ in Athletic page")
+        raise UnsupportedContentError("no __NEXT_DATA__ in Athletic page")
     data = json.loads(m.group(1))
 
     article = (data.get("props") or {}).get("pageProps", {}).get("article")
     if not isinstance(article, dict) or not article.get("article_body"):
-        raise ValueError("no article body in Athletic page")
+        raise UnsupportedContentError("no article body in Athletic page")
     return article

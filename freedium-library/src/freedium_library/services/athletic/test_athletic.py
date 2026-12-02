@@ -84,3 +84,15 @@ class TestFrontmatter:
         fm = AthleticService._frontmatter({}, "https://input/")
         assert "title: Untitled" in fm
         assert "name: The Athletic" in fm
+
+
+@pytest.mark.asyncio
+async def test_team_hub_pages_rejected_without_network() -> None:
+    from unittest.mock import AsyncMock
+    from freedium_library.services.exceptions import UnsupportedContentError
+
+    svc = AthleticService(request=AsyncMock())
+    with pytest.raises(UnsupportedContentError, match="hub/team"):
+        await svc._arender(
+            "https://www.nytimes.com/athletic/college-basketball/team/dayton-flyers-college-basketball"
+        )
