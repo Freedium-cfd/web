@@ -159,10 +159,10 @@ class FtService(BaseService):
     def _frontmatter(data: dict[str, Any], url: str) -> str:
         import yaml
 
-        headline = data.get("topper", {}).get("headline") or data.get("title") or "Untitled"
+        headline = (data.get("topper") or {}).get("headline") or data.get("title") or "Untitled"
         standfirst = data.get("standfirst", "")
 
-        byline_tree = data.get("byline", {}).get("tree", {})
+        byline_tree = (data.get("byline") or {}).get("tree") or {}
         byline_text = _extract_text(byline_tree.get("children", [])).strip()
         authors: list[dict[str, str]] = []
         if byline_text:
