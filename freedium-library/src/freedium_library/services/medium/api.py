@@ -326,6 +326,15 @@ class MediumApiService:
                 logger.debug(f"Iframe response status code: {response.status_code}")
 
                 if response.status_code != 200:
+                    # medium.com/media is behind Cloudflare; on soft-block
+                    # (403 "Just a moment...") fall back to FlareSolverr,
+                    # whose real browser passes the challenge.
+                    logger.warning(
+                        f"Iframe {iframe_id} got HTTP {response.status_code}; trying FlareSolverr fallback"
+                    )
+                    flare_html = await self._fetch_iframe_via_flaresolverr(iframe_id)
+                    if flare_html:
+                        return flare_html
                     logger.error(
                         f"Failed to fetch iframe {iframe_id}\n"
                         f"Status code: {response.status_code}\n"
@@ -338,6 +347,38 @@ class MediumApiService:
         except Exception as ex:
             logger.error(f"Request failed for iframe {iframe_id}: {ex}")
             logger.exception(ex)
+            return ""
+
+    async def _fetch_iframe_via_flaresolverr(self, iframe_id: str) -> str:
+        """Fetch medium.com/media/{id} through the FlareSolverr sidecar.
+
+        Returns "" on any failure so callers keep their fallback behavior."""
+        import os
+
+        import httpx
+
+        flare_url = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191")
+        try:
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.post(
+                    f"{flare_url.rstrip('/')}/v1",
+                    json={
+                        "cmd": "request.get",
+                        "url": f"https://medium.com/media/{iframe_id}",
+                        "maxTimeout": 45000,
+                    },
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+                solution = payload.get("solution") or {}
+                html = solution.get("response") or ""
+                if payload.get("status") != "ok" or not html:
+                    logger.warning(f"FlareSolverr returned no content for iframe {iframe_id}")
+                    return ""
+                logger.debug(f"FlareSolverr fetched iframe {iframe_id}: {len(html)} bytes")
+                return html
+        except Exception as ex:  # noqa: BLE001 — fallback must never break render
+            logger.warning(f"FlareSolverr fetch failed for iframe {iframe_id}: {ex}")
             return ""
 
     @beartype
