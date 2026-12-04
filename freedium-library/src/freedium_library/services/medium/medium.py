@@ -115,6 +115,16 @@ class MediumService(BaseService):
 
         renderer = MediumMarkdownRenderer(post_data, self.api_service)
         content = await renderer.render_with_frontmatter()
+        # Resolve GitHub-gist srcdoc iframes (including embedly payloads whose
+        # srcdoc captured GitHub's "can't perform that action" error page at
+        # crawl time) into real fenced code blocks, so web renders show gist
+        # content instead of a broken iframe.
+        from freedium_library.services.medium.gist_resolver import resolve_gists_in_markdown
+
+        try:
+            content = await resolve_gists_in_markdown(content, mode="rich")
+        except Exception as exc:  # noqa: BLE001 — gist resolution must never break a render
+            logger.warning(f"Gist resolution failed for {post_id}: {exc!r}")
         return content, renderer.metadata
 
     async def _render_to_markdown(self, post_data: GraphQLPost) -> str:
