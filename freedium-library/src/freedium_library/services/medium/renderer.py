@@ -1169,8 +1169,18 @@ class MediumMarkdownRenderer:
                         'console.log("[FREEDIUM] iframe workaround started")'
                     )
 
-                    # Escape & first, then ", to avoid double-escaping
-                    escaped_html = patched_html.replace('&', '&amp;').replace('"', '&quot;')
+                    # Escape & first, then ", to avoid double-escaping.
+                    # Newlines become &#10; so the whole <iframe …></iframe>
+                    # stays on ONE markdown line — remark-parse ends an HTML
+                    # block at a blank line inside the attribute, which would
+                    # leak the rest of the srcdoc as visible raw text.
+                    escaped_html = (
+                        patched_html
+                        .replace('&', '&amp;')
+                        .replace('"', '&quot;')
+                        .replace('\r', '')
+                        .replace('\n', '&#10;')
+                    )
 
                     iframe_attrs = ['class="w-full border"']
                     if iframe_width:
