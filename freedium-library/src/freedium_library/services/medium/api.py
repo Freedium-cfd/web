@@ -365,6 +365,8 @@ class MediumApiService:
             "Accept-Language": "en-US,en;q=0.5",
         }
         try:
+            from freedium_library.utils.http import CurlRequest
+
             firefox_request = CurlRequest(impersonate="firefox133", persistent=True)
             async with firefox_request as request:
                 response = await request.aget(url, headers=headers)
