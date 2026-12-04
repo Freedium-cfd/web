@@ -326,9 +326,13 @@ class MediumApiService:
                 logger.debug(f"Iframe response status code: {response.status_code}")
 
                 if response.status_code != 200:
-                    # medium.com/media is behind Cloudflare; on soft-block
-                    # (403 "Just a moment...") fall back to FlareSolverr,
-                    # whose real browser passes the challenge.
+                    # medium.com/media is behind Cloudflare and Hetzner/WARP
+                    # IPs get soft-blocked with Chrome/Safari TLS fingerprints.
+                    # Firefox's fingerprint still passes — retry direct with
+                    # firefox133 before resorting to FlareSolverr.
+                    firefox_html = await self._fetch_iframe_via_firefox(iframe_id)
+                    if firefox_html:
+                        return firefox_html
                     logger.warning(
                         f"Iframe {iframe_id} got HTTP {response.status_code}; trying FlareSolverr fallback"
                     )
@@ -347,6 +351,30 @@ class MediumApiService:
         except Exception as ex:
             logger.error(f"Request failed for iframe {iframe_id}: {ex}")
             logger.exception(ex)
+            return ""
+
+    async def _fetch_iframe_via_firefox(self, iframe_id: str) -> str:
+        """Retry medium.com/media/{id} with a Firefox TLS fingerprint.
+
+        Cloudflare soft-blocks Chrome/Safari fingerprints from datacenter IPs
+        but currently passes firefox133 (verified 200 on prod). Returns "" on
+        any failure so callers keep their fallback chain."""
+        url = f"https://medium.com/media/{iframe_id}"
+        headers = {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.5",
+        }
+        try:
+            firefox_request = CurlRequest(impersonate="firefox133", persistent=True)
+            async with firefox_request as request:
+                response = await request.aget(url, headers=headers)
+                if response.status_code == 200 and response.text:
+                    logger.debug(f"Firefox fingerprint fetched iframe {iframe_id}: {len(response.text)} bytes")
+                    return response.text
+                logger.warning(f"Firefox fingerprint got HTTP {response.status_code} for iframe {iframe_id}")
+                return ""
+        except Exception as ex:  # noqa: BLE001 — fallback must never break render
+            logger.warning(f"Firefox fingerprint fetch failed for iframe {iframe_id}: {ex}")
             return ""
 
     async def _fetch_iframe_via_flaresolverr(self, iframe_id: str) -> str:
