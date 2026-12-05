@@ -94,6 +94,33 @@ export function applyTheme(iframe: HTMLIFrameElement, theme: "light" | "dark"): 
 	return true;
 }
 
+/** Hydrate all empty iframes tagged with data-iframe-id: fetch embed HTML
+ * once per id and set srcdoc. Called from ArticlePage after content renders
+ * (startIframeThemeSync's observer is not wired into the SvelteKit tree). */
+export function hydrateIframes(rootSelector: string = ".prose"): void {
+	const root = document.querySelector(rootSelector) ?? document;
+	for (const iframe of root.querySelectorAll<HTMLIFrameElement>("iframe[data-iframe-id]")) {
+		ensureIframeHydrated(iframe);
+	}
+}
+
+function ensureIframeHydrated(iframe: HTMLIFrameElement) {
+	const iframeId = iframe.getAttribute("data-iframe-id");
+	if (!iframeId || iframe.getAttribute("srcdoc") || iframe.getAttribute("src")) return;
+	if (iframe.hasAttribute("data-iframe-failed")) return;
+	if (iframe.hasAttribute("data-iframe-loading")) return;
+	iframe.setAttribute("data-iframe-loading", "");
+	loadEmbedHtml(iframeId).then((html) => {
+		iframe.removeAttribute("data-iframe-loading");
+		if (html) {
+			iframe.srcdoc = html;
+		} else {
+			iframe.setAttribute("data-iframe-failed", "");
+			iframe.setAttribute(THEMED_ATTR, "");
+		}
+	});
+}
+
 export function startIframeThemeSync(
 	getTheme: () => "light" | "dark",
 	rootSelector: string = ".prose",

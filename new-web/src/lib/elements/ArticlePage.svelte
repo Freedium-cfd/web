@@ -17,7 +17,7 @@
 	import { initializeCodeCopyButtons } from '$lib/codeCopy';
 	import { initializeLazyIframes } from '$lib/lazyIframe';
 	import { initializeImageZoom } from '$lib/imageZoom';
-	import { applyTheme } from '$lib/iframeTheme';
+	import { applyTheme, hydrateIframes } from '$lib/iframeTheme';
 	import { articleDownloadUrl } from '@/services';
 	import type { ArticlePageData } from '$lib/types';
 
@@ -113,6 +113,9 @@
 	// on each swap — that's the known cost of approach D.
 		$effect(() => {
 			if (!contentLoaded) return;
+			// Lazy-hydrate empty data-iframe-id placeholders: fetch embed HTML
+			// once per id from /api/iframe/{id} and set srcdoc at runtime.
+			hydrateIframes();
 			const theme: "light" | "dark" = mode.current === "dark" ? "dark" : "light";
 			// Retry-loop: srcdoc iframes may not have documentElement ready
 			// when first queried (asynchronous srcdoc parsing). Retry every
@@ -123,6 +126,16 @@
 				if (++attempts > MAX) return;
 				let pending = false;
 				for (const iframe of document.querySelectorAll<HTMLIFrameElement>("iframe[data-iframe-id]")) {
+					// Empty placeholder iframes are still hydrating (srcdoc lands
+					// asynchronously) — applyTheme can't theme an empty document.
+					if (
+						!iframe.getAttribute("srcdoc") &&
+						!iframe.getAttribute("src") &&
+						!iframe.hasAttribute("data-iframe-failed")
+					) {
+						pending = true;
+						continue;
+					}
 					if (!applyTheme(iframe, theme)) pending = true;
 				}
 				if (pending) setTimeout(retry, 100);
