@@ -1158,51 +1158,29 @@ class MediumMarkdownRenderer:
 
         logger.debug(f"Iframe dimensions: {iframe_width}x{iframe_height}")
 
-        # If we have an API service and an iframe_id, fetch the actual HTML content
+        # With an API service, emit a lightweight iframe tagged with
+        # data-iframe-id. The frontend lazy-fetches the embed HTML from
+        # GET /api/iframe/{id} and sets srcdoc at runtime — no srcdoc in
+        # markdown (which is fragile through remark parsing, sanitization,
+        # and bloats every cached HTML blob).
         if self._api_service and iframe_id:
-            logger.debug(f"Fetching iframe content for ID: {iframe_id}")
-            try:
-                iframe_html = await self._api_service.fetch_iframe_content(iframe_id)
-                if iframe_html:
-                    patched_html = iframe_html.replace(
-                        "document.domain = document.domain",
-                        'console.log("[FREEDIUM] iframe workaround started")'
-                    )
+            iframe_attrs = ['class="w-full border"']
+            if iframe_width:
+                iframe_attrs.append(f'width="{iframe_width}"')
+            if iframe_height:
+                iframe_attrs.append(f'height="{iframe_height}"')
+            iframe_attrs.append('frameborder="0"')
+            iframe_attrs.append('allowfullscreen')
+            iframe_attrs.append('loading="lazy"')
+            # data-iframe-id lets the frontend find this iframe to fetch its
+            # content and inject dark-theme overrides into contentDocument.
+            iframe_attrs.append(f'data-iframe-id="{iframe_id}"')
 
-                    # Escape & first, then ", to avoid double-escaping.
-                    # Newlines become &#10; so the whole <iframe …></iframe>
-                    # stays on ONE markdown line — remark-parse ends an HTML
-                    # block at a blank line inside the attribute, which would
-                    # leak the rest of the srcdoc as visible raw text.
-                    escaped_html = (
-                        patched_html
-                        .replace('&', '&amp;')
-                        .replace('"', '&quot;')
-                        .replace('\r', '')
-                        .replace('\n', '&#10;')
-                    )
-
-                    iframe_attrs = ['class="w-full border"']
-                    if iframe_width:
-                        iframe_attrs.append(f'width="{iframe_width}"')
-                    if iframe_height:
-                        iframe_attrs.append(f'height="{iframe_height}"')
-                    iframe_attrs.append('frameborder="0"')
-                    iframe_attrs.append('allowfullscreen')
-                    # data-iframe-id lets the frontend find this iframe on
-                    # theme toggle and inject overrides into contentDocument.
-                    iframe_attrs.append(f'data-iframe-id="{iframe_id}"')
-                    iframe_attrs.append(f'srcdoc="{escaped_html}"')
-
-                    attrs_str = " ".join(iframe_attrs)
-                    self._output.append(f'<iframe {attrs_str}></iframe>')
-                    self._output.append("")
-                    logger.debug(f"Successfully embedded iframe content for ID: {iframe_id}")
-                    return
-                else:
-                    logger.warning(f"No content received for iframe {iframe_id}")
-            except Exception as e:
-                logger.error(f"Failed to fetch iframe content for ID {iframe_id}: {e}")
+            attrs_str = " ".join(iframe_attrs)
+            self._output.append(f'<iframe {attrs_str}></iframe>')
+            self._output.append("")
+            logger.debug(f"Emitted lazy iframe for ID: {iframe_id}")
+            return
 
         # Fallback: render as link (original behavior)
         if iframe_src_val:

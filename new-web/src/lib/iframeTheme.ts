@@ -49,6 +49,21 @@ a, .gist a { color:#58a6ff !important; }
 // lands and the user sees a FOUC flash on first load.
 const THEMED_ATTR = "data-iframe-themed";
 
+// In-flight + completed lazy loads of embed HTML per iframe id. Module-level
+// so repeated mounts (SPA navigation, hydration) share one fetch.
+const embedHtmlPromises = new Map<string, Promise<string | null>>();
+
+function loadEmbedHtml(iframeId: string): Promise<string | null> {
+	let p = embedHtmlPromises.get(iframeId);
+	if (!p) {
+		p = fetch(`/api/iframe/${iframeId}`)
+			.then((res) => (res.ok ? res.text() : null))
+			.catch(() => null);
+		embedHtmlPromises.set(iframeId, p);
+	}
+	return p;
+}
+
 export function applyTheme(iframe: HTMLIFrameElement, theme: "light" | "dark"): boolean {
 	let doc: Document | null;
 	try {
@@ -92,6 +107,34 @@ export function startIframeThemeSync(
 	 * isn't ready yet, waits for the load event (or readyState). Safe to call
 	 * on already-themed iframes (idempotent). */
 	function ensure(iframe: HTMLIFrameElement) {
+		const iframeId = iframe.getAttribute("data-iframe-id");
+		// Lazy hydration: backend emits empty iframes tagged with
+		// data-iframe-id; fetch the embed HTML once and set srcdoc.
+		if (iframeId && !iframe.getAttribute("srcdoc") && !iframe.getAttribute("src")) {
+			if (iframe.hasAttribute("data-iframe-failed")) {
+				// Previous fetch failed — don't retry on every observer tick.
+				applyThemeIfReady(iframe);
+				return;
+			}
+			if (!iframe.hasAttribute("data-iframe-loading")) {
+				iframe.setAttribute("data-iframe-loading", "");
+				loadEmbedHtml(iframeId).then((html) => {
+					iframe.removeAttribute("data-iframe-loading");
+					if (html) {
+						iframe.srcdoc = html;
+						applyThemeIfReady(iframe);
+					} else {
+						iframe.setAttribute("data-iframe-failed", "");
+						iframe.setAttribute(THEMED_ATTR, "");
+					}
+				});
+			}
+			return;
+		}
+		applyThemeIfReady(iframe);
+	}
+
+	function applyThemeIfReady(iframe: HTMLIFrameElement) {
 		const doc = iframe.contentDocument;
 		// Try immediate — works when the iframe document is already parsed.
 		if (doc?.documentElement) {

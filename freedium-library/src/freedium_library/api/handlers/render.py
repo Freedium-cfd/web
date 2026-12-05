@@ -567,4 +567,38 @@ def register_render_router(router: APIRouter) -> None:
         tags=["render"],
     )
 
+    async def _get_iframe_content(
+        iframe_id: str,
+        http_request: Request,
+    ):
+        """Serve embed HTML for a Medium media id.
+
+        The frontend lazy-loads this per iframe[data-iframe-id] and sets
+        srcdoc at runtime, so embed content never travels through markdown,
+        remark parsing, or the L2/compiled HTML caches."""
+        from fastapi.responses import HTMLResponse
+
+        from freedium_library.services.medium.container import MediumContainer
+
+        medium = MediumContainer().service()
+        html = await medium.fetch_iframe_content(iframe_id)
+        if not html:
+            raise HTTPException(status_code=404, detail="Iframe content not available")
+        return HTMLResponse(
+            content=html,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    render_router.add_api_route(
+        "/iframe/{iframe_id}",
+        endpoint=_get_iframe_content,
+        methods=["GET"],
+        summary="Fetch embed HTML for a Medium media id",
+        description=(
+            "Used by the web frontend to lazily hydrate <iframe "
+            "data-iframe-id> placeholders with their embed HTML (srcdoc)."
+        ),
+        tags=["render"],
+    )
+
     router.include_router(render_router)
