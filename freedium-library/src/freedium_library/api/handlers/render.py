@@ -575,15 +575,48 @@ def register_render_router(router: APIRouter) -> None:
 
         The frontend lazy-loads this per iframe[data-iframe-id] and sets
         srcdoc at runtime, so embed content never travels through markdown,
-        remark parsing, or the L2/compiled HTML caches."""
+        remark parsing, or the L2/compiled HTML caches.
+
+        Bounded to 8s: the FlareSolverr browser fallback can take 40-90s per
+        cold id, which would trip the edge's 60s timeout (504) and leave the
+        browser fetch hanging. On failure we 404 quickly — the client marks
+        the iframe data-iframe-failed instead of hanging."""
         from fastapi.responses import HTMLResponse
+
+        from freedium_library.utils.cache.redis_ttl import RedisTTLCache
+
+        cache: RedisTTLCache = getattr(http_request.app.state, "iframe_html_cache", None)
+        if cache is None:
+            cache = RedisTTLCache(namespace="iframe_html", ttl_seconds=86400)
+            http_request.app.state.iframe_html_cache = cache
+
+        try:
+            cached = await cache.get(iframe_id)
+            if cached:
+                return HTMLResponse(
+                    content=cached,
+                    headers={"Cache-Control": "public, max-age=86400"},
+                )
+        except Exception:  # noqa: BLE001 — cache read failure is a miss
+            pass
 
         from freedium_library.services.medium.container import MediumContainer
 
         medium = MediumContainer().service()
-        html = await medium.fetch_iframe_content(iframe_id)
+        try:
+            html = await asyncio.wait_for(
+                medium.fetch_iframe_content(iframe_id),
+                timeout=8.0,
+            )
+        except asyncio.TimeoutError:
+            raise HTTPException(status_code=404, detail="Iframe content fetch timed out")
         if not html:
             raise HTTPException(status_code=404, detail="Iframe content not available")
+
+        try:
+            await cache.set(iframe_id, html)
+        except Exception:  # noqa: BLE001
+            pass
         return HTMLResponse(
             content=html,
             headers={"Cache-Control": "public, max-age=86400"},
