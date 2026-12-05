@@ -1,5 +1,6 @@
 import asyncio
 import hmac
+import json
 import re
 import time
 from typing import Any
@@ -39,6 +40,45 @@ class RenderRequest(BaseModel):
 
     content: str
     frontmatter: bool = False
+
+
+async def _iframe_payload(html: str) -> dict[str, Any]:
+    """Classify a fetched embed HTML payload.
+
+    GitHub-gist embeds (detected by their
+    `<script src="https://gist.github.com/{user}/{id}.js">` ref) are converted
+    to native code-block file dicts so the frontend can render them as real
+    <pre><code> blocks — iframes can't auto-resize to gist height. Anything
+    else (Giphy, Twitter, YouTube) is returned as html for a fixed-height
+    srcdoc frame."""
+    from freedium_library.services.medium.gist_resolver import (
+        GistRef,
+        _GIST_SRC_RE,
+        get_resolver,
+    )
+
+    for m in re.finditer(r"<script[^>]*\bsrc=[\"']([^\"']+)[\"'][^>]*>", html, re.I):
+        matched = _GIST_SRC_RE.match(m.group(1))
+        if not matched:
+            continue
+        ref = GistRef(user=matched.group(1), gist_id=matched.group(2))
+        try:
+            files = await get_resolver("rich").fetch(ref)
+        except Exception as exc:  # noqa: BLE001 — fall back to html payload
+            logger.warning(f"Gist fetch failed for {ref.user}/{ref.gist_id}: {exc!r}")
+            files = None
+        if not files:
+            # Resolver found nothing — fall through to the html payload (the
+            # srcdoc error page) rather than rendering an empty block.
+            break
+        return {
+            "type": "gist",
+            "files": [
+                {"filename": f.filename, "lang": f.lang, "code": f.code}
+                for f in files
+            ],
+        }
+    return {"type": "html", "html": html}
 
 
 class RenderResponse(BaseModel):
@@ -571,17 +611,19 @@ def register_render_router(router: APIRouter) -> None:
         iframe_id: str,
         http_request: Request,
     ):
-        """Serve embed HTML for a Medium media id.
+        """Serve embed payload for a Medium media id as JSON.
 
-        The frontend lazy-loads this per iframe[data-iframe-id] and sets
-        srcdoc at runtime, so embed content never travels through markdown,
-        remark parsing, or the L2/compiled HTML caches.
+        Response shape: {"type": "gist", "files": [{filename, lang, code}...]}
+        for GitHub-gist embeds (rendered by the frontend as native code
+        blocks — iframes can't auto-resize to gist height), or
+        {"type": "html", "html": ...} for everything else (Giphy, Twitter,
+        YouTube — fixed-height srcdoc frames).
 
         Bounded to 8s: the FlareSolverr browser fallback can take 40-90s per
         cold id, which would trip the edge's 60s timeout (504) and leave the
         browser fetch hanging. On failure we 404 quickly — the client marks
         the iframe data-iframe-failed instead of hanging."""
-        from fastapi.responses import HTMLResponse
+        from fastapi.responses import JSONResponse
 
         from freedium_library.utils.cache.redis_ttl import RedisTTLCache
 
@@ -593,8 +635,8 @@ def register_render_router(router: APIRouter) -> None:
         try:
             cached = await cache.get(iframe_id)
             if cached:
-                return HTMLResponse(
-                    content=cached,
+                return JSONResponse(
+                    content=json.loads(cached) if isinstance(cached, str) else cached,
                     headers={"Cache-Control": "public, max-age=86400"},
                 )
         except Exception:  # noqa: BLE001 — cache read failure is a miss
@@ -613,12 +655,14 @@ def register_render_router(router: APIRouter) -> None:
         if not html:
             raise HTTPException(status_code=404, detail="Iframe content not available")
 
+        payload = await _iframe_payload(html)
+
         try:
-            await cache.set(iframe_id, html)
+            await cache.set(iframe_id, json.dumps(payload))
         except Exception:  # noqa: BLE001
             pass
-        return HTMLResponse(
-            content=html,
+        return JSONResponse(
+            content=payload,
             headers={"Cache-Control": "public, max-age=86400"},
         )
 

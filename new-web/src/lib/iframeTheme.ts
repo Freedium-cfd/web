@@ -49,27 +49,89 @@ a, .gist a { color:#58a6ff !important; }
 // lands and the user sees a FOUC flash on first load.
 const THEMED_ATTR = "data-iframe-themed";
 
-// Hydrated embeds: fetch the embed HTML from our /api/iframe/{id} proxy and
-// set srcdoc with sandbox="allow-scripts" but WITHOUT allow-same-origin —
-// the srcdoc document gets a unique opaque origin, so embed scripts (gist
-// embed.js, embedly) run while having no same-origin access to the Freedium
-// parent. Dark-theme injection can't reach opaque frames, so they're marked
-// themed immediately.
+// Hydrated embeds: fetch the payload from our /api/iframe/{id} proxy.
+//  - type "gist" → replace the iframe with native <pre><code> blocks (iframes
+//    can't auto-resize to gist height).
+//  - type "html" → set srcdoc with sandbox="allow-scripts" but WITHOUT
+//    allow-same-origin — the srcdoc document gets a unique opaque origin, so
+//    embed scripts (embedly, Giphy, Twitter) run while having no same-origin
+//    access to the Freedium parent. Dark-theme injection can't reach opaque
+//    frames, so they're marked themed immediately.
 const EMBED_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
 
-// In-flight + completed lazy loads of embed HTML per iframe id. Module-level
-// so repeated mounts (SPA navigation, hydration) share one fetch.
-const embedHtmlPromises = new Map<string, Promise<string | null>>();
+interface GistFilePayload {
+	filename: string | null;
+	lang: string;
+	code: string;
+}
+type EmbedPayload =
+	| { type: "gist"; files: GistFilePayload[] }
+	| { type: "html"; html: string };
 
-function loadEmbedHtml(iframeId: string): Promise<string | null> {
-	let p = embedHtmlPromises.get(iframeId);
+// In-flight + completed lazy loads of embed payloads per iframe id. Module-level
+// so repeated mounts (SPA navigation, hydration) share one fetch.
+const embedPayloadPromises = new Map<string, Promise<EmbedPayload | null>>();
+
+function loadEmbedPayload(iframeId: string): Promise<EmbedPayload | null> {
+	let p = embedPayloadPromises.get(iframeId);
 	if (!p) {
 		p = fetch(`/api/iframe/${iframeId}`)
-			.then((res) => (res.ok ? res.text() : null))
+			.then((res) => (res.ok ? res.json() : null))
 			.catch(() => null);
-		embedHtmlPromises.set(iframeId, p);
+		embedPayloadPromises.set(iframeId, p);
 	}
 	return p;
+}
+
+function escapeHtml(s: string): string {
+	return s
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;");
+}
+
+/** Build native code-block DOM for a gist payload and replace the iframe. */
+function renderGistBlock(iframe: HTMLIFrameElement, files: GistFilePayload[]): void {
+	const frag = document.createDocumentFragment();
+	const wrapper = document.createElement("div");
+	wrapper.className = "gist-block";
+	for (const file of files) {
+		const block = document.createElement("div");
+		block.className = "gist-file";
+		if (file.filename) {
+			const header = document.createElement("div");
+			header.className = "gist-file-header";
+			header.textContent = file.filename;
+			block.appendChild(header);
+		}
+		const pre = document.createElement("pre");
+		const code = document.createElement("code");
+		code.className = `language-${file.lang || "text"}`;
+		code.textContent = file.code.replace(/\n$/, "");
+		pre.appendChild(code);
+		block.appendChild(pre);
+		wrapper.appendChild(block);
+	}
+	iframe.replaceWith(wrapper);
+}
+
+async function hydrate(iframe: HTMLIFrameElement, iframeId: string): Promise<void> {
+	const payload = await loadEmbedPayload(iframeId);
+	iframe.removeAttribute("data-iframe-loading");
+	if (!payload) {
+		iframe.setAttribute("data-iframe-failed", "");
+		return;
+	}
+	if (payload.type === "gist" && payload.files.length) {
+		renderGistBlock(iframe, payload.files);
+		return;
+	}
+	iframe.setAttribute("sandbox", EMBED_SANDBOX);
+	iframe.srcdoc = payload.html;
+	// Opaque-origin srcdoc can't be themed from the parent — mark themed so
+	// the dark-mode FOUC guard doesn't hide it.
+	iframe.setAttribute(THEMED_ATTR, "");
 }
 
 export function applyTheme(iframe: HTMLIFrameElement, theme: "light" | "dark"): boolean {
@@ -116,19 +178,9 @@ function ensureIframeHydrated(iframe: HTMLIFrameElement) {
 	const iframeId = iframe.getAttribute("data-iframe-id");
 	if (!iframeId || iframe.getAttribute("srcdoc") || iframe.getAttribute("src")) return;
 	if (iframe.hasAttribute("data-iframe-loading")) return;
+	if (iframe.closest(".gist-block")) return;
 	iframe.setAttribute("data-iframe-loading", "");
-	loadEmbedHtml(iframeId).then((html) => {
-		iframe.removeAttribute("data-iframe-loading");
-		if (html) {
-			iframe.setAttribute("sandbox", EMBED_SANDBOX);
-			iframe.srcdoc = html;
-		} else {
-			iframe.setAttribute("data-iframe-failed", "");
-		}
-		// Opaque-origin srcdoc can't be themed from the parent — mark themed
-		// so the dark-mode FOUC guard doesn't hide it.
-		iframe.setAttribute(THEMED_ATTR, "");
-	});
+	void hydrate(iframe, iframeId);
 }
 
 export function startIframeThemeSync(

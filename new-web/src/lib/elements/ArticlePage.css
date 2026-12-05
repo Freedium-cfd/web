@@ -277,3 +277,45 @@ html.dark iframe[data-iframe-id]:not([data-iframe-themed]) {
 .prose .mixtape-image-inner {
 	@apply absolute inset-0 bg-center bg-cover;
 }
+
+/* Native gist code blocks (converted from gist iframes by /api/iframe).
+ * Mirrors the GitHub gist card look, respects dark mode via CSS vars. */
+.prose .gist-block {
+	@apply my-4 overflow-hidden rounded-lg border border-gray-200 bg-white text-sm;
+}
+
+.prose .gist-file + .gist-file {
+	@apply border-t border-gray-200;
+}
+
+.prose .gist-file-header {
+	@apply flex justify-between border-b border-gray-200 bg-gray-50 px-4 py-2 font-mono text-xs text-gray-600;
+}
+
+.prose .gist-block pre {
+	@apply m-0 overflow-x-auto bg-white p-4;
+}
+
+.prose .gist-block code {
+	@apply bg-transparent p-0 font-mono text-[13px] leading-relaxed text-gray-800;
+}
+
+html.dark .prose .gist-block {
+	@apply border-zinc-700 bg-zinc-900;
+}
+
+html.dark .prose .gist-file + .gist-file {
+	@apply border-zinc-700;
+}
+
+html.dark .prose .gist-file-header {
+	@apply border-zinc-700 bg-zinc-800 text-zinc-300;
+}
+
+html.dark .prose .gist-block pre {
+	@apply bg-zinc-900;
+}
+
+html.dark .prose .gist-block code {
+	@apply text-zinc-200;
+}
