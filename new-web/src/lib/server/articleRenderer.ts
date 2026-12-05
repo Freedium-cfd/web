@@ -391,17 +391,30 @@ function transformIframeHtml(iframeHtml: string): string {
 	return buildIframeFallbackLink(src);
 }
 
-/** Force sandbox="allow-same-origin" on every iframe (runs AFTER sanitize so
- * it's authoritative — an attacker can't pre-set allow-scripts in markdown).
- * allow-same-origin (NOT allow-scripts) lets the parent inject dark-theme CSS
- * into the srcdoc document (iframeTheme.ts) while preventing any <script>
- * inside a malicious srcdoc from executing. Closes the srcdoc XSS vector that
- * allowlisting srcDoc would otherwise open. */
+/** Force a sandbox on every iframe (runs AFTER sanitize so it's
+ * authoritative — an attacker can't pre-set a weaker sandbox in markdown).
+ *
+ * Two regimes:
+ *  - `src="https://medium.com/media/{id}"` embeds (our emitted lazy embeds):
+ *    permissive — allow-scripts lets embedly/Giphy/Twitter frames run, and
+ *    allow-same-origin scopes them to medium.com, NOT the Freedium parent
+ *    (cross-origin frames can't touch us even with allow-same-origin).
+ *  - everything else (attacker-supplied srcdoc/src in markdown): strict
+ *    `allow-same-origin` only — no scripts, so a malicious srcdoc can never
+ *    execute or escape into the Freedium origin. */
+const MEDIUM_MEDIA_SRC_RE = /^https:\/\/medium\.com\/media\//;
+const EMBED_SANDBOX = "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox";
+const STRICT_SANDBOX = "allow-same-origin";
+
 function rehypeSandboxIframes() {
 	return (tree: Root) => {
 		visit(tree, "element", (node: Element) => {
 			if (node.tagName === "iframe") {
-				node.properties = { ...node.properties, sandbox: "allow-same-origin" };
+				const src = String(node.properties?.src ?? "");
+				node.properties = {
+					...node.properties,
+					sandbox: MEDIUM_MEDIA_SRC_RE.test(src) ? EMBED_SANDBOX : STRICT_SANDBOX,
+				};
 			}
 		});
 	};

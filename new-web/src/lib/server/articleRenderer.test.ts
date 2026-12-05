@@ -308,6 +308,17 @@ describe("renderArticle — XSS sanitization", () => {
         expect(sandboxes.length).toBe(2);
     });
 
+    it("grants the permissive sandbox only to medium.com/media embeds", async () => {
+        const html = await renderMd(
+            '<iframe data-iframe-id="m" src="https://medium.com/media/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"></iframe>\n\n' +
+                '<iframe src="https://evil.com/frame"></iframe>',
+        );
+        // medium.com/media embed gets allow-scripts (cross-origin, scoped to medium.com)
+        expect(html).toMatch(/sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"/);
+        // attacker-supplied external src stays strict (no allow-scripts)
+        expect(html).toMatch(/src="https:\/\/evil\.com\/frame"[^>]*sandbox="allow-same-origin"/);
+    });
+
     it("preserves iframe layout attributes through sanitize", async () => {
         const html = await renderMd(
             '<iframe data-iframe-id="x" srcdoc="<p>g</p>" width="100%" height="320" loading="lazy"></iframe>',

@@ -126,16 +126,9 @@
 				if (++attempts > MAX) return;
 				let pending = false;
 				for (const iframe of document.querySelectorAll<HTMLIFrameElement>("iframe[data-iframe-id]")) {
-					// Empty placeholder iframes are still hydrating (srcdoc lands
-					// asynchronously) — applyTheme can't theme an empty document.
-					if (
-						!iframe.getAttribute("srcdoc") &&
-						!iframe.getAttribute("src") &&
-						!iframe.hasAttribute("data-iframe-failed")
-					) {
-						pending = true;
-						continue;
-					}
+					// Cross-origin medium.com/media frames can't be themed from
+					// the parent (contentDocument is opaque) — count them done.
+					if (iframe.getAttribute("src")?.startsWith("https://medium.com/media/")) continue;
 					if (!applyTheme(iframe, theme)) pending = true;
 				}
 				if (pending) setTimeout(retry, 100);

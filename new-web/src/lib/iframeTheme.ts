@@ -49,19 +49,12 @@ a, .gist a { color:#58a6ff !important; }
 // lands and the user sees a FOUC flash on first load.
 const THEMED_ATTR = "data-iframe-themed";
 
-// In-flight + completed lazy loads of embed HTML per iframe id. Module-level
-// so repeated mounts (SPA navigation, hydration) share one fetch.
-const embedHtmlPromises = new Map<string, Promise<string | null>>();
-
-function loadEmbedHtml(iframeId: string): Promise<string | null> {
-	let p = embedHtmlPromises.get(iframeId);
-	if (!p) {
-		p = fetch(`/api/iframe/${iframeId}`)
-			.then((res) => (res.ok ? res.text() : null))
-			.catch(() => null);
-		embedHtmlPromises.set(iframeId, p);
-	}
-	return p;
+// Medium hosts each embed's HTML at /media/{id} — the same URL Medium's own
+// article pages iframe. Loading it cross-origin keeps embed scripts running
+// inside medium.com's origin (the sandbox prevents same-origin access to the
+// Freedium parent) and sidesteps server-side Cloudflare soft-blocks entirely.
+function mediumMediaSrc(iframeId: string): string {
+	return `https://medium.com/media/${iframeId}`;
 }
 
 export function applyTheme(iframe: HTMLIFrameElement, theme: "light" | "dark"): boolean {
@@ -107,18 +100,7 @@ export function hydrateIframes(rootSelector: string = ".prose"): void {
 function ensureIframeHydrated(iframe: HTMLIFrameElement) {
 	const iframeId = iframe.getAttribute("data-iframe-id");
 	if (!iframeId || iframe.getAttribute("srcdoc") || iframe.getAttribute("src")) return;
-	if (iframe.hasAttribute("data-iframe-failed")) return;
-	if (iframe.hasAttribute("data-iframe-loading")) return;
-	iframe.setAttribute("data-iframe-loading", "");
-	loadEmbedHtml(iframeId).then((html) => {
-		iframe.removeAttribute("data-iframe-loading");
-		if (html) {
-			iframe.srcdoc = html;
-		} else {
-			iframe.setAttribute("data-iframe-failed", "");
-			iframe.setAttribute(THEMED_ATTR, "");
-		}
-	});
+	iframe.src = mediumMediaSrc(iframeId);
 }
 
 export function startIframeThemeSync(
