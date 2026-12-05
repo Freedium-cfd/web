@@ -53,6 +53,11 @@ const THEMED_ATTR = "data-iframe-themed";
 // article pages iframe. Loading it cross-origin keeps embed scripts running
 // inside medium.com's origin (the sandbox prevents same-origin access to the
 // Freedium parent) and sidesteps server-side Cloudflare soft-blocks entirely.
+// SSR compiles these iframes with the strict sandbox (src isn't in the
+// markdown yet), so hydration also upgrades the sandbox to the permissive
+// embed regime — safe because the frame is scoped to medium.com, not us.
+const EMBED_SANDBOX = "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox";
+
 function mediumMediaSrc(iframeId: string): string {
 	return `https://medium.com/media/${iframeId}`;
 }
@@ -100,6 +105,7 @@ export function hydrateIframes(rootSelector: string = ".prose"): void {
 function ensureIframeHydrated(iframe: HTMLIFrameElement) {
 	const iframeId = iframe.getAttribute("data-iframe-id");
 	if (!iframeId || iframe.getAttribute("srcdoc") || iframe.getAttribute("src")) return;
+	iframe.setAttribute("sandbox", EMBED_SANDBOX);
 	iframe.src = mediumMediaSrc(iframeId);
 }
 
