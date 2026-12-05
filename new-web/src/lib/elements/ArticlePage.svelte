@@ -126,9 +126,9 @@
 				if (++attempts > MAX) return;
 				let pending = false;
 				for (const iframe of document.querySelectorAll<HTMLIFrameElement>("iframe[data-iframe-id]")) {
-					// Cross-origin medium.com/media frames can't be themed from
-					// the parent (contentDocument is opaque) — count them done.
-					if (iframe.getAttribute("src")?.startsWith("https://medium.com/media/")) continue;
+					// Hydrated opaque-origin srcdoc frames can't be themed from
+					// the parent — hydration marks them themed already.
+					if (iframe.hasAttribute("data-iframe-failed")) continue;
 					if (!applyTheme(iframe, theme)) pending = true;
 				}
 				if (pending) setTimeout(retry, 100);

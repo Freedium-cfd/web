@@ -49,17 +49,27 @@ a, .gist a { color:#58a6ff !important; }
 // lands and the user sees a FOUC flash on first load.
 const THEMED_ATTR = "data-iframe-themed";
 
-// Medium hosts each embed's HTML at /media/{id} — the same URL Medium's own
-// article pages iframe. Loading it cross-origin keeps embed scripts running
-// inside medium.com's origin (the sandbox prevents same-origin access to the
-// Freedium parent) and sidesteps server-side Cloudflare soft-blocks entirely.
-// SSR compiles these iframes with the strict sandbox (src isn't in the
-// markdown yet), so hydration also upgrades the sandbox to the permissive
-// embed regime — safe because the frame is scoped to medium.com, not us.
-const EMBED_SANDBOX = "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox";
+// Hydrated embeds: fetch the embed HTML from our /api/iframe/{id} proxy and
+// set srcdoc with sandbox="allow-scripts" but WITHOUT allow-same-origin —
+// the srcdoc document gets a unique opaque origin, so embed scripts (gist
+// embed.js, embedly) run while having no same-origin access to the Freedium
+// parent. Dark-theme injection can't reach opaque frames, so they're marked
+// themed immediately.
+const EMBED_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
 
-function mediumMediaSrc(iframeId: string): string {
-	return `https://medium.com/media/${iframeId}`;
+// In-flight + completed lazy loads of embed HTML per iframe id. Module-level
+// so repeated mounts (SPA navigation, hydration) share one fetch.
+const embedHtmlPromises = new Map<string, Promise<string | null>>();
+
+function loadEmbedHtml(iframeId: string): Promise<string | null> {
+	let p = embedHtmlPromises.get(iframeId);
+	if (!p) {
+		p = fetch(`/api/iframe/${iframeId}`)
+			.then((res) => (res.ok ? res.text() : null))
+			.catch(() => null);
+		embedHtmlPromises.set(iframeId, p);
+	}
+	return p;
 }
 
 export function applyTheme(iframe: HTMLIFrameElement, theme: "light" | "dark"): boolean {
@@ -105,8 +115,20 @@ export function hydrateIframes(rootSelector: string = ".prose"): void {
 function ensureIframeHydrated(iframe: HTMLIFrameElement) {
 	const iframeId = iframe.getAttribute("data-iframe-id");
 	if (!iframeId || iframe.getAttribute("srcdoc") || iframe.getAttribute("src")) return;
-	iframe.setAttribute("sandbox", EMBED_SANDBOX);
-	iframe.src = mediumMediaSrc(iframeId);
+	if (iframe.hasAttribute("data-iframe-loading")) return;
+	iframe.setAttribute("data-iframe-loading", "");
+	loadEmbedHtml(iframeId).then((html) => {
+		iframe.removeAttribute("data-iframe-loading");
+		if (html) {
+			iframe.setAttribute("sandbox", EMBED_SANDBOX);
+			iframe.srcdoc = html;
+		} else {
+			iframe.setAttribute("data-iframe-failed", "");
+		}
+		// Opaque-origin srcdoc can't be themed from the parent — mark themed
+		// so the dark-mode FOUC guard doesn't hide it.
+		iframe.setAttribute(THEMED_ATTR, "");
+	});
 }
 
 export function startIframeThemeSync(
