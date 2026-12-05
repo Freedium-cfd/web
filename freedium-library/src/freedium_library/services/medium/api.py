@@ -328,11 +328,13 @@ class MediumApiService:
                 if response.status_code != 200:
                     # medium.com/media is behind Cloudflare and Hetzner/WARP
                     # IPs get soft-blocked with Chrome/Safari TLS fingerprints.
-                    # Firefox's fingerprint still passes — retry direct with
-                    # firefox133 before resorting to FlareSolverr.
-                    firefox_html = await self._fetch_iframe_via_firefox(iframe_id)
-                    if firefox_html:
-                        return firefox_html
+                    # Firefox's fingerprint usually passes — retry direct with
+                    # firefox133 (twice: CF toggles per-request) before
+                    # resorting to the slow FlareSolverr browser.
+                    for attempt in range(2):
+                        firefox_html = await self._fetch_iframe_via_firefox(iframe_id)
+                        if firefox_html:
+                            return firefox_html
                     logger.warning(
                         f"Iframe {iframe_id} got HTTP {response.status_code}; trying FlareSolverr fallback"
                     )

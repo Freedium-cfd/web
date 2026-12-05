@@ -63,7 +63,10 @@ async def _iframe_payload(html: str) -> dict[str, Any]:
             continue
         ref = GistRef(user=matched.group(1), gist_id=matched.group(2))
         try:
-            files = await get_resolver("rich").fetch(ref)
+            import httpx
+
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                files = await get_resolver("rich").fetch(ref, client)
         except Exception as exc:  # noqa: BLE001 — fall back to html payload
             logger.warning(f"Gist fetch failed for {ref.user}/{ref.gist_id}: {exc!r}")
             files = None
