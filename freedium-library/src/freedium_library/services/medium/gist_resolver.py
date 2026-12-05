@@ -322,7 +322,7 @@ class RawGistResolver(_CachedResolver):
     ) -> list[GistFile] | None:
         url = f"{_RAW_BASE}/{ref.user}/{ref.gist_id}/raw"
         try:
-            resp = await client.get(url, timeout=self.timeout_seconds)
+            resp = await client.get(url, timeout=self.timeout_seconds, follow_redirects=True)
         except httpx.RequestError as exc:
             logger.warning(
                 f"Raw gist fetch error for {ref.user}/{ref.gist_id}: {exc}"
@@ -381,7 +381,7 @@ class RichGistResolver(_CachedResolver):
     ) -> list[GistFile] | None:
         page_url = f"{_GIST_BASE}/{ref.user}/{ref.gist_id}"
         try:
-            page_resp = await client.get(page_url, timeout=self.timeout_seconds)
+            page_resp = await client.get(page_url, timeout=self.timeout_seconds, follow_redirects=True)
         except httpx.RequestError as exc:
             logger.warning(
                 f"Rich gist page fetch error for {ref.user}/{ref.gist_id}: {exc}"
@@ -438,7 +438,7 @@ class RichGistResolver(_CachedResolver):
         self, client: httpx.AsyncClient, url: str
     ) -> str | None:
         try:
-            resp = await client.get(url, timeout=self.timeout_seconds)
+            resp = await client.get(url, timeout=self.timeout_seconds, follow_redirects=True)
         except httpx.RequestError as exc:
             logger.warning(f"Rich gist raw fetch error for {url}: {exc}")
             return None
