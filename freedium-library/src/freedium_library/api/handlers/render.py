@@ -42,6 +42,30 @@ class RenderRequest(BaseModel):
     frontmatter: bool = False
 
 
+async def _load_iframe_payload(iframe_id: str, cache: Any) -> dict[str, Any]:
+    """Fetch + classify one embed payload; cache the result. Shared by all
+    concurrent requests for the same id via the in-flight task map."""
+    from freedium_library.services.medium.container import MediumContainer
+
+    medium = MediumContainer().service()
+    try:
+        html = await asyncio.wait_for(
+            medium.fetch_iframe_content(iframe_id),
+            timeout=15.0,
+        )
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=404, detail="Iframe content fetch timed out") from exc
+    if not html:
+        raise HTTPException(status_code=404, detail="Iframe content not available")
+
+    payload = await _iframe_payload(html)
+    try:
+        await cache.set(iframe_id, json.dumps(payload))
+    except Exception:  # noqa: BLE001
+        pass
+    return payload
+
+
 async def _iframe_payload(html: str) -> dict[str, Any]:
     """Classify a fetched embed HTML payload.
 
@@ -645,25 +669,25 @@ def register_render_router(router: APIRouter) -> None:
         except Exception:  # noqa: BLE001 — cache read failure is a miss
             pass
 
-        from freedium_library.services.medium.container import MediumContainer
+        # In-flight dedupe: a page with 8 embeds fires 8 concurrent requests;
+        # without it they hammer Cloudflare into challenging every one.
+        inflight: dict[str, asyncio.Task] = getattr(http_request.app.state, "iframe_inflight", None)
+        if inflight is None:
+            inflight = {}
+            http_request.app.state.iframe_inflight = inflight
 
-        medium = MediumContainer().service()
-        try:
-            html = await asyncio.wait_for(
-                medium.fetch_iframe_content(iframe_id),
-                timeout=8.0,
-            )
-        except asyncio.TimeoutError:
-            raise HTTPException(status_code=404, detail="Iframe content fetch timed out")
-        if not html:
-            raise HTTPException(status_code=404, detail="Iframe content not available")
+        if iframe_id in inflight:
+            payload = await asyncio.shield(inflight[iframe_id])
+        else:
+            task = asyncio.ensure_future(_load_iframe_payload(iframe_id, cache))
+            inflight[iframe_id] = task
 
-        payload = await _iframe_payload(html)
+            def _cleanup(_task: asyncio.Task) -> None:
+                inflight.pop(iframe_id, None)
 
-        try:
-            await cache.set(iframe_id, json.dumps(payload))
-        except Exception:  # noqa: BLE001
-            pass
+            task.add_done_callback(_cleanup)
+            payload = await asyncio.shield(task)
+
         return JSONResponse(
             content=payload,
             headers={"Cache-Control": "public, max-age=86400"},
