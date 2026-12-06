@@ -67,7 +67,6 @@
     <!-- Logo -->
     <a class="brand-link" href="/">
       <span class="brand-mark"><span class="brand-dot">·</span> Freedium</span>
-      <span class="brand-tag"><sup>beta</sup></span>
     </a>
 
     <!-- Desktop Navigation -->

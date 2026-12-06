@@ -3,7 +3,10 @@ import type { BlogPost } from "$lib/types";
 import type { PageServerLoad } from "./$types";
 
 /** How many real posts to surface from the backend feed. */
-const FEED_LIMIT = 20;
+// Filter pool size: tabs (This week / Long reads) filter client-side over
+// this pool, then the grid displays it — larger pool = sparser tabs still
+// get results. Trending's random draw uses the same limit.
+const FEED_LIMIT = 100;
 
 /** Editorial cards interleaved with the live feed. Their slot positions are
  * fixed so the layout stays balanced regardless of how many real posts the

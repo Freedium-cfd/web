@@ -15,7 +15,7 @@
   const filters = ['Latest', 'Trending', 'This week', 'Long reads'] as const;
 
   const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-  const LONG_READ_MIN = 15;
+  const LONG_READ_MIN = 12;
 
   function filterItems(items: BlogPost[], filter: string): BlogPost[] {
     switch (filter) {
