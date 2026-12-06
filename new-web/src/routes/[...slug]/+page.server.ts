@@ -173,7 +173,10 @@ export const load: PageServerLoad = async ({ params, request, setHeaders }) => {
 	if (winner !== TIMED_OUT) {
 		if (!winner.error) {
 			setHeaders({
-				"cache-control": "public, max-age=604800, stale-while-revalidate=86400",
+				// 1h + 24h SWR: long enough to shield the origin, short enough
+				// that rendering fixes propagate to clients within an hour
+				// (7-day max-age left users on broken pages for a week).
+				"cache-control": "public, max-age=3600, stale-while-revalidate=86400",
 			});
 		}
 		// Fast (cache hit / quick render) → full HTML in the initial response.
