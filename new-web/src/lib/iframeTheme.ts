@@ -91,11 +91,69 @@ function escapeHtml(s: string): string {
 		.replace(/"/g, "&quot;");
 }
 
+// Client-side Shiki (dynamic import — the ~300KB chunk loads only on pages
+// that actually contain gist embeds). Mirrors the SSR dual-theme output:
+// github-light block shown in light mode, github-dark in dark mode.
+let clientHighlighterPromise: Promise<{
+	codeToHtml: (code: string, opts: { lang: string; theme: string }) => string;
+}> | null = null;
+const GIST_LANGS = new Set<string>();
+
+function getClientHighlighter(langs: string[]) {
+	if (!clientHighlighterPromise) {
+		clientHighlighterPromise = (async () => {
+			const { createHighlighter } = await import("shiki");
+			const { createJavaScriptRegexEngine } = await import("shiki/engine/javascript");
+			return createHighlighter({
+				themes: ["github-light", "github-dark"],
+				langs,
+				engine: createJavaScriptRegexEngine({ forgiving: true }),
+			});
+		})();
+	}
+	return clientHighlighterPromise;
+}
+
+/** Upgrade plain gist <pre><code> blocks with Shiki dual-theme highlighting.
+ * Text stays visible immediately; highlighting swaps in when the chunk loads. */
+async function highlightGistBlocks(scope: HTMLElement): Promise<void> {
+	try {
+		const blocks = [...scope.querySelectorAll<HTMLElement>(".gist-block[data-lang]")];
+		for (const b of blocks) GIST_LANGS.add(b.dataset.lang || "text");
+		if (!GIST_LANGS.size) return;
+		const highlighter = await getClientHighlighter([...GIST_LANGS]);
+		for (const b of blocks) {
+			if (b.dataset.highlighted) continue;
+			const code = b.querySelector("code");
+			if (!code) continue;
+			const lang = b.dataset.lang || "text";
+			const text = code.textContent || "";
+			let lightHtml: string;
+			let darkHtml: string;
+			try {
+				lightHtml = highlighter.codeToHtml(text, { lang, theme: "github-light" });
+				darkHtml = highlighter.codeToHtml(text, { lang, theme: "github-dark" });
+			} catch {
+				b.dataset.highlighted = "fallback";
+				continue;
+			}
+			const holder = document.createElement("div");
+			holder.innerHTML =
+				`<div class="dark:hidden">${lightHtml}</div>` +
+				`<div class="hidden dark:block">${darkHtml}</div>`;
+			code.replaceWith(holder);
+			b.dataset.highlighted = "shiki";
+		}
+	} catch {
+		// Highlighting is progressive enhancement — never break hydration.
+	}
+}
+
 /** Build native code-block DOM for a gist payload and replace the iframe. */
-function renderGistBlock(iframe: HTMLIFrameElement, files: GistFilePayload[]): void {
-	const frag = document.createDocumentFragment();
+function renderGistBlock(iframe: HTMLIFrameElement, files: GistFilePayload[]): HTMLElement {
 	const wrapper = document.createElement("div");
 	wrapper.className = "gist-block";
+	if (files[0]?.lang) wrapper.dataset.lang = files[0].lang;
 	for (const file of files) {
 		const block = document.createElement("div");
 		block.className = "gist-file";
@@ -114,6 +172,7 @@ function renderGistBlock(iframe: HTMLIFrameElement, files: GistFilePayload[]): v
 		wrapper.appendChild(block);
 	}
 	iframe.replaceWith(wrapper);
+	return wrapper;
 }
 
 async function hydrate(iframe: HTMLIFrameElement, iframeId: string): Promise<void> {
@@ -124,7 +183,8 @@ async function hydrate(iframe: HTMLIFrameElement, iframeId: string): Promise<voi
 		return;
 	}
 	if (payload.type === "gist" && payload.files.length) {
-		renderGistBlock(iframe, payload.files);
+		const block = renderGistBlock(iframe, payload.files);
+		void highlightGistBlocks(block.parentElement ?? document.body);
 		return;
 	}
 	iframe.setAttribute("sandbox", EMBED_SANDBOX);
