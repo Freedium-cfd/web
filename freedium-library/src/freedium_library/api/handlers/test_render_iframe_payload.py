@@ -1,6 +1,8 @@
 """Unit tests for _iframe_payload gist detection + _load_iframe_payload caching."""
 from __future__ import annotations
 
+import json
+
 from unittest.mock import AsyncMock
 
 import pytest
@@ -8,6 +10,7 @@ import pytest
 from freedium_library.api.handlers.render import (
     RenderRequest,
     _iframe_payload,
+    _iframe_payload_cached,
     _load_iframe_payload,
 )
 
@@ -68,9 +71,11 @@ async def test_iframe_payload_falls_back_to_html_when_resolver_fails(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_load_iframe_payload_caches_and_dedupes(monkeypatch) -> None:
-    # MediumContainer is a dependency-injector DynamicContainer — patch the
-    # concrete MediumService.fetch_iframe_content instead (plain class).
+async def test_iframe_payload_cached_dedupes_and_caches(monkeypatch) -> None:
+    """Caching contract: first call fetches, second is a Redis hit, and
+    concurrent callers share one in-flight fetch."""
+    import asyncio
+
     import freedium_library.services.medium.medium as medium_mod
 
     fetch_mock = AsyncMock(return_value=_GIST_HTML)
@@ -87,15 +92,42 @@ async def test_load_iframe_payload_caches_and_dedupes(monkeypatch) -> None:
             self.store[key] = value
 
     cache = FakeCache()
+    inflight: dict = {}
     iframe_id = "c" * 32
 
-    payload1 = await _load_iframe_payload(iframe_id, cache)
-    payload2 = await _load_iframe_payload(iframe_id, cache)
-
-    # Second call served from cache — backend fetch ran exactly once.
+    # Concurrent callers for the same id share one fetch.
+    p1, p2 = await asyncio.gather(
+        _iframe_payload_cached(iframe_id, cache, inflight),
+        _iframe_payload_cached(iframe_id, cache, inflight),
+    )
     assert fetch_mock.await_count == 1
-    assert payload1 == payload2
-    assert payload1["type"] in ("gist", "html")
+    assert p1 == p2
+
+    # Subsequent call is a pure cache hit (no new fetch).
+    p3 = await _iframe_payload_cached(iframe_id, cache, inflight)
+    assert fetch_mock.await_count == 1
+    assert p3 == p1
+
+
+@pytest.mark.asyncio
+async def test_load_iframe_payload_fetches_and_returns_payload(monkeypatch) -> None:
+    import freedium_library.services.medium.medium as medium_mod
+
+    fetch_mock = AsyncMock(return_value=_GIST_HTML)
+    monkeypatch.setattr(medium_mod.MediumService, "fetch_iframe_content", fetch_mock)
+
+    class FakeCache:
+        def __init__(self):
+            self.store = {}
+
+        async def get(self, key):
+            return self.store.get(key)
+
+        async def set(self, key, value):
+            self.store[key] = value
+
+    payload = await _load_iframe_payload("d" * 32, FakeCache())
+    assert payload["type"] in ("gist", "html")
 
 
 def test_render_request_shape_unchanged() -> None:

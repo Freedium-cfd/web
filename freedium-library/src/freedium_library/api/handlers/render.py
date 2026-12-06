@@ -66,6 +66,35 @@ async def _load_iframe_payload(iframe_id: str, cache: Any) -> dict[str, Any]:
     return payload
 
 
+async def _iframe_payload_cached(
+    iframe_id: str,
+    cache: Any,
+    inflight: dict[str, Any],
+) -> dict[str, Any]:
+    """Redis-cache + in-flight-dedupe wrapper around _load_iframe_payload.
+
+    Module-level so tests can exercise the caching contract without a
+    FastAPI app."""
+    try:
+        cached = await cache.get(iframe_id)
+        if cached:
+            return json.loads(cached) if isinstance(cached, str) else cached
+    except Exception:  # noqa: BLE001 — cache read failure is a miss
+        pass
+
+    if iframe_id in inflight:
+        return await asyncio.shield(inflight[iframe_id])
+
+    task = asyncio.ensure_future(_load_iframe_payload(iframe_id, cache))
+    inflight[iframe_id] = task
+
+    def _cleanup(_task: asyncio.Task) -> None:
+        inflight.pop(iframe_id, None)
+
+    task.add_done_callback(_cleanup)
+    return await asyncio.shield(task)
+
+
 async def _iframe_payload(html: str) -> dict[str, Any]:
     """Classify a fetched embed HTML payload.
 
@@ -646,7 +675,7 @@ def register_render_router(router: APIRouter) -> None:
         {"type": "html", "html": ...} for everything else (Giphy, Twitter,
         YouTube — fixed-height srcdoc frames).
 
-        Bounded to 8s: the FlareSolverr browser fallback can take 40-90s per
+        Bounded to 15s: the FlareSolverr browser fallback can take 40-90s per
         cold id, which would trip the edge's 60s timeout (504) and leave the
         browser fetch hanging. On failure we 404 quickly — the client marks
         the iframe data-iframe-failed instead of hanging."""
@@ -659,35 +688,12 @@ def register_render_router(router: APIRouter) -> None:
             cache = RedisTTLCache(namespace="iframe_html", ttl_seconds=86400)
             http_request.app.state.iframe_html_cache = cache
 
-        try:
-            cached = await cache.get(iframe_id)
-            if cached:
-                return JSONResponse(
-                    content=json.loads(cached) if isinstance(cached, str) else cached,
-                    headers={"Cache-Control": "public, max-age=86400"},
-                )
-        except Exception:  # noqa: BLE001 — cache read failure is a miss
-            pass
-
-        # In-flight dedupe: a page with 8 embeds fires 8 concurrent requests;
-        # without it they hammer Cloudflare into challenging every one.
-        inflight: dict[str, asyncio.Task] = getattr(http_request.app.state, "iframe_inflight", None)
+        inflight: dict[str, Any] = getattr(http_request.app.state, "iframe_inflight", None)
         if inflight is None:
             inflight = {}
             http_request.app.state.iframe_inflight = inflight
 
-        if iframe_id in inflight:
-            payload = await asyncio.shield(inflight[iframe_id])
-        else:
-            task = asyncio.ensure_future(_load_iframe_payload(iframe_id, cache))
-            inflight[iframe_id] = task
-
-            def _cleanup(_task: asyncio.Task) -> None:
-                inflight.pop(iframe_id, None)
-
-            task.add_done_callback(_cleanup)
-            payload = await asyncio.shield(task)
-
+        payload = await _iframe_payload_cached(iframe_id, cache, inflight)
         return JSONResponse(
             content=payload,
             headers={"Cache-Control": "public, max-age=86400"},
