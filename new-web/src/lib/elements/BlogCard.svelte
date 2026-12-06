@@ -254,7 +254,9 @@
     font-family: var(--font-mono);
     font-size: 10px;
     letter-spacing: 0.06em;
-    color: var(--ink);
+    /* Badge sits on the thumbnail over a dark translucent pill — always
+       near-white text, never the inherited page ink (invisible in light mode). */
+    color: oklch(0.96 0.005 95);
   }
   .badge-dot {
     width: 5px; height: 5px;
