@@ -10,7 +10,32 @@
   let { data }: { data: PageData } = $props();
 
   let activeFilter = $state('Latest');
-  const filters = ['Latest', 'Trending', 'This week', 'Long reads', 'Following'];
+  // 'Following' removed until accounts exist — it had no data source and
+  // made the tab bar look broken (click did nothing visible).
+  const filters = ['Latest', 'Trending', 'This week', 'Long reads'] as const;
+
+  const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+  const LONG_READ_MIN = 15;
+
+  function filterItems(items: BlogPost[], filter: string): BlogPost[] {
+    switch (filter) {
+      case 'Trending':
+        // Backend random draw — reshuffles on each page load.
+        return items;
+      case 'This week':
+        return items.filter((item) => {
+          const published = item.publishedAt ? Date.parse(item.publishedAt) : NaN;
+          return !Number.isNaN(published) && Date.now() - published <= WEEK_MS;
+        });
+      case 'Long reads':
+        return items.filter(
+          (item) => Number.parseInt(item.readingTime, 10) >= LONG_READ_MIN,
+        );
+      default:
+        // Latest — the unlocked-at ordering the backend already returns.
+        return items;
+    }
+  }
 </script>
 
 <svelte:head>
@@ -49,12 +74,21 @@
     {/each}
   </div>
 {:then result}
-  {@const displayItems = (activeFilter === 'Trending' ? result.randomItems : result.items) ?? []}
+  {@const displayItems = filterItems(
+    (activeFilter === 'Trending' ? result.randomItems : result.items) ?? [],
+    activeFilter,
+  )}
   {#if result.isFeedEmpty}
     <div class="empty-state">
       <div class="empty-mark">&empty;</div>
       <h3>No recent unlocks yet.</h3>
       <p>Paste an article URL above to unlock the first one — it'll appear here for everyone.</p>
+    </div>
+  {:else if displayItems.length === 0}
+    <div class="empty-state">
+      <div class="empty-mark">&empty;</div>
+      <h3>Nothing under “{activeFilter}” yet.</h3>
+      <p>Unlock more articles — this view fills up as the community reads.</p>
     </div>
   {:else}
     <div class="feed">
