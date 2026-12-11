@@ -18,15 +18,11 @@ from typing import Any
 from freedium_library.services.exceptions import UnsupportedContentError
 from freedium_library.utils.http import CurlRequest
 
-# Browser UA + a search referrer: The Athletic serves the un-gated payload to
-# what looks like an organic search visit.
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-    ),
-    "Referer": "https://www.google.com/",
-}
+# No custom UA or Referer: curl_cffi's chrome146 impersonation sends a
+# consistent UA/TLS pair, and DataDome passes it (verified 200 over WARP).
+# The old "Google referer = organic visit" trick backfired — a google.com
+# referrer from a datacenter IP triggers the DataDome challenge (403).
+HEADERS: dict[str, str] = {}
 
 _NEXT_DATA_RE = re.compile(
     r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL
