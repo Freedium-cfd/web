@@ -130,7 +130,10 @@ def build_service_resolver(
     if ath_cfg.ENABLED:
         from freedium_library.services.athletic import AthleticService
 
-        resolver.register("athletic", AthleticService(mdream_url=ath_cfg.MDREAM_URL))
+        resolver.register(
+            "athletic",
+            AthleticService(proxy=proxy, mdream_url=ath_cfg.MDREAM_URL),
+        )
         logger.info("Athletic service registered")
 
     nyt_cfg = NytConfig()

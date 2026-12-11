@@ -20,6 +20,7 @@ from freedium_library.services.athletic import client as athletic_client
 from freedium_library.services.base import BaseService
 from freedium_library.services.exceptions import UnsupportedContentError
 from freedium_library.utils.http import CurlRequest
+from freedium_library.utils.http.client.config import RequestConfig, RequestProxyConfig
 from freedium_library.utils.url import normalize_url as _normalize_url
 
 # Same CDN the NYT service uses — reuse its /img source rather than adding one.
@@ -61,11 +62,17 @@ class AthleticService(BaseService):
     def __init__(
         self,
         request: CurlRequest | None = None,
+        proxy: str | RequestProxyConfig | None = None,
         mdream_url: str = "http://mdream:8085",
     ) -> None:
         # One client for the service's lifetime (services are singletons), so
         # the session and connection pool are reused across renders.
-        self._request = request or CurlRequest(persistent=True)
+        # WARP egress is required: DataDome challenges Hetzner's datacenter IP
+        # (403) but passes WARP's Chrome fingerprint (verified 200 in prod).
+        self._request = request or CurlRequest(
+            config=RequestConfig.with_proxy(proxy),
+            persistent=True,
+        )
         self._mdream_url = mdream_url.rstrip("/")
 
     def _is_valid(self, path: str) -> bool:
