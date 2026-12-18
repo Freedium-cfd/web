@@ -94,7 +94,7 @@ function interleave(
 	return out;
 }
 
-export const load: PageServerLoad = async () => {
+export const load: PageServerLoad = async ({ setHeaders }) => {
 	// Real "articles unlocked" count for the banner. Eager + resilient: the
 	// backend count is a fast estimated Mongo count; null on failure → the
 	// banner just hides the stat rather than showing a fake number.
