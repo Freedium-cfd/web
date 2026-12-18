@@ -78,6 +78,9 @@ async def _iframe_payload_cached(
     try:
         cached = await cache.get(iframe_id)
         if cached:
+            # redis-py returns bytes by default — decode before JSON parsing.
+            if isinstance(cached, bytes):
+                cached = cached.decode("utf-8")
             return json.loads(cached) if isinstance(cached, str) else cached
     except Exception:  # noqa: BLE001 — cache read failure is a miss
         pass

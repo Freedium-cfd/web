@@ -108,6 +108,13 @@ async def test_iframe_payload_cached_dedupes_and_caches(monkeypatch) -> None:
     assert fetch_mock.await_count == 1
     assert p3 == p1
 
+    # Regression: redis-py returns bytes — a bytes-cached value must decode,
+    # not propagate raw into JSONResponse (json.dumps TypeError → 500).
+    cache.store[iframe_id] = json.dumps(p1).encode("utf-8")
+    p4 = await _iframe_payload_cached(iframe_id, cache, inflight)
+    assert p4 == p1
+    assert fetch_mock.await_count == 1
+
 
 @pytest.mark.asyncio
 async def test_load_iframe_payload_fetches_and_returns_payload(monkeypatch) -> None:
