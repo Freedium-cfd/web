@@ -33,11 +33,36 @@ def _get_graphql_backend() -> AsyncMongoDBCacheBackend:
 
 @broker.task
 async def write_rendered_cache(url: str, markdown: str, service: str) -> None:
-    """Compress and upsert the rendered markdown to Mongo (L2 cache)."""
+    """Compress and upsert the rendered markdown to Mongo (L2 cache).
+
+    Preserves the web tier's `compiled` payload ({html, article}) if the
+    existing doc has one — otherwise every backend re-render (L1 expiry)
+    would wipe it and the next web view would re-run the expensive
+    unified/Sanitize/Shiki pipeline (sustained web CPU burn)."""
     try:
         import json
         backend = _get_rendered_backend()
-        await backend.apush(url, json.dumps({"markdown": markdown, "service": service}))
+        existing_compiled = None
+        try:
+            existing = await backend.apull(url)
+            if existing is not None:
+                import zstandard as _zstd
+
+                raw = existing.value
+                if isinstance(raw, bytes) and existing.compression == "zstd":
+                    raw = _zstd.ZstdDecompressor().decompress(raw)
+                elif isinstance(raw, str):
+                    raw = raw.encode()
+                doc = json.loads(raw)
+                if isinstance(doc, dict):
+                    existing_compiled = doc.get("compiled")
+        except Exception:  # noqa: BLE001 — read failure is a plain write
+            existing_compiled = None
+
+        doc_out: dict = {"markdown": markdown, "service": service}
+        if existing_compiled:
+            doc_out["compiled"] = existing_compiled
+        await backend.apush(url, json.dumps(doc_out))
     except Exception as exc:
         logger.warning(f"write_rendered_cache failed for {url[:80]}: {exc!r}")
 
@@ -62,7 +87,26 @@ async def warm_cache(url: str) -> None:
         service = container.service()
         content, _metadata = await service.arender_with_frontmatter_and_metadata(url)
         backend = _get_rendered_backend()
-        await backend.apush(url, json.dumps({"markdown": content, "service": "medium"}))
+        existing_compiled = None
+        try:
+            existing = await backend.apull(url)
+            if existing is not None:
+                import zstandard as _zstd
+
+                raw = existing.value
+                if isinstance(raw, bytes) and existing.compression == "zstd":
+                    raw = _zstd.ZstdDecompressor().decompress(raw)
+                elif isinstance(raw, str):
+                    raw = raw.encode()
+                doc = json.loads(raw)
+                if isinstance(doc, dict):
+                    existing_compiled = doc.get("compiled")
+        except Exception:  # noqa: BLE001
+            existing_compiled = None
+        doc_out: dict = {"markdown": content, "service": "medium"}
+        if existing_compiled:
+            doc_out["compiled"] = existing_compiled
+        await backend.apush(url, json.dumps(doc_out))
         logger.info(f"warm_cache completed for {url[:80]}")
     except Exception as exc:
         logger.warning(f"warm_cache failed for {url[:80]}: {exc!r}")

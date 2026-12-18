@@ -65,7 +65,7 @@ services:
       replicas: 2
       resources:
         limits:
-          memory: 900m
+          memory: 1200m
     environment:
       - ERROR_LOG_PATH=/var/log/freedium/errored-links.jsonl
       - PDF_INTERNAL_SECRET=${PDF_INTERNAL_SECRET:-dev-secret-change-me}
@@ -310,7 +310,7 @@ services:
       replicas: 2
       resources:
         limits:
-          memory: 700m
+          memory: 800m
     environment:
       # API via Traefik internal entrypoint (:7090), NOT backend directly.
       # Traefik load-balances + health-checks the 2 backend replicas, and web
