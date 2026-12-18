@@ -47,6 +47,17 @@ async def test_cache_miss_then_hit(fake_mongo, monkeypatch):
     service = _make_service(cache=fake_mongo)
     monkeypatch.setattr(service, "query_post_graphql", fetch_mock)
 
+    # Deterministic kiq: write the L2 doc synchronously into the fake mongo
+    # (a real broker needs a running worker, which CI/local tests lack).
+    import freedium_library.tasks.cache as cache_tasks
+
+    async def fake_kiq(url: str, serialized: str):
+        await fake_mongo.apush(url, serialized)
+
+    monkeypatch.setattr(
+        cache_tasks.write_graphql_cache, "kiq", AsyncMock(side_effect=fake_kiq)
+    )
+
     result_1 = await service.query_post_by_id("post_abc")
     result_2 = await service.query_post_by_id("post_abc")
 

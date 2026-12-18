@@ -116,14 +116,13 @@ class MediumApiService:
 
         if self.cache is not None:
             try:
-                cached = await self.cache.apull(post_id)
+                envelope = await self.cache.apull_json(post_id)
             except Exception as ex:  # noqa: BLE001 — cache read errors must not break render
                 logger.warning(f"Cache read failed for {post_id}: {ex}; falling through to Medium")
-                cached = None
+                envelope = None
 
-            if cached is not None:
+            if envelope is not None:
                 try:
-                    envelope = _json.loads(cached.value)
                     CACHE_HITS.inc()
                     # Envelope distinguishes model dumps from raw dicts so we
                     # can rehydrate accurately. Legacy/unknown payloads are

@@ -82,11 +82,20 @@ async def test_iframe_payload_cached_dedupes_and_caches(monkeypatch) -> None:
     monkeypatch.setattr(medium_mod.MediumService, "fetch_iframe_content", fetch_mock)
 
     class FakeCache:
+        """Matches the real contract used by _iframe_payload_cached: get_json."""
+
         def __init__(self):
             self.store = {}
 
         async def get(self, key):
             return self.store.get(key)
+
+        async def get_json(self, key):
+            value = self.store.get(key)
+            if value is None:
+                return None
+            # Mirror RedisTTLCache: json.loads accepts str AND bytes.
+            return json.loads(value)
 
         async def set(self, key, value):
             self.store[key] = value

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from loguru import logger
 
 from freedium_library.services.base import BaseService
 from freedium_library.services.exceptions import UnsupportedContentError

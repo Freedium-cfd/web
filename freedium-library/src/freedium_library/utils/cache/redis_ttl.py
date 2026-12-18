@@ -66,6 +66,17 @@ class RedisTTLCache:
             logger.debug(f"cache[{self.namespace}] read failed: {exc!r}")
             return _MISS
 
+    async def get_json(self, key: str) -> Any | None:
+        """Cached JSON value decoded, or `None` on miss/failure.
+
+        Callers that can't distinguish "cached None" from "miss" should use
+        this instead of `get` — the `_MISS` sentinel never leaks, and redis-py
+        bytes are decoded transparently (json.loads handles bytes)."""
+        cached = await self.get(key)
+        if cached is _MISS:
+            return None
+        return cached
+
     async def set(self, key: str, value: Any) -> None:
         redis = get_redis()
         if redis is None:

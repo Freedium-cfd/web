@@ -1,6 +1,6 @@
 from typing import Literal, Optional
 
-from pydantic import AliasChoices, Field
+from pydantic import Field
 
 from freedium_library.utils.meta.pydantic import BaseConfig, BaseSettingsConfigDict
 

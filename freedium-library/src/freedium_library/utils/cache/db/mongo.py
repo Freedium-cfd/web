@@ -255,6 +255,25 @@ class AsyncMongoDBCacheBackend(AbstractCacheBackend):
         compression = doc.get("compression", _PLAIN_COMPRESSION_TAG)
         return CacheResponse(key, _decompress(doc["value"], compression))
 
+    async def apull_json(self, key: str) -> Union[dict, None]:
+        """Cached value decoded from JSON, or None on miss/malformed.
+
+        Collapses the read-decompress-parse dance that call sites repeated
+        (query_post_by_id, compiled-preservation, poll handlers). Raises on
+        connection issues — callers distinguish misses from outages."""
+        cached = await self.apull(key)
+        if cached is None:
+            return None
+        try:
+            value = cached.value
+            if isinstance(value, bytes):
+                value = value.decode("utf-8")
+            parsed = json.loads(value)
+            return parsed if isinstance(parsed, dict) else None
+        except Exception as exc:  # noqa: BLE001 — malformed entry is a miss
+            logger.warning(f"apull_json({key[:80]}): malformed cache entry: {exc!r}")
+            return None
+
     def push(self, key: str, value: Union[str, dict]) -> None:
         raise NotImplementedError("Use apush() on AsyncMongoDBCacheBackend")
 

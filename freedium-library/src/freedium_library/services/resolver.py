@@ -101,6 +101,14 @@ class ServiceResolver:
         return list(self._services.keys())
 
 
+def _lazy(module_path: str, class_name: str):
+    """Import a service class lazily inside the registration factory."""
+    from importlib import import_module
+
+    module_path = f"freedium_library.{module_path}"
+    return getattr(import_module(module_path), class_name)
+
+
 def build_service_resolver(
     proxy: str | None = None,
     medium_service: BaseService | None = None,
@@ -126,16 +134,66 @@ def build_service_resolver(
 
     resolver = ServiceResolver()
 
-    ath_cfg = AthleticConfig()
-    if ath_cfg.ENABLED:
-        from freedium_library.services.athletic import AthleticService
-
-        resolver.register(
+    # Table-driven registration: (name, config class, factory(proxy, cfg)).
+    # Factories import lazily so startup stays light. Order matters —
+    # specific hosts first, Medium last as the catch-all.
+    service_table = [
+        (
             "athletic",
-            AthleticService(proxy=proxy, mdream_url=ath_cfg.MDREAM_URL),
-        )
-        logger.info("Athletic service registered")
+            AthleticConfig,
+            lambda proxy, cfg: _lazy("services.athletic", "AthleticService")(
+                proxy=proxy, mdream_url=cfg.MDREAM_URL
+            ),
+        ),
+        (
+            "wapo",
+            WapoConfig,
+            lambda proxy, cfg: _lazy("services.wapo", "WapoService")(),
+        ),
+        (
+            "ft",
+            FtConfig,
+            lambda proxy, cfg: _lazy("services.ft", "FtService")(),
+        ),
+        (
+            "economist",
+            EconomistConfig,
+            lambda proxy, cfg: _lazy("services.economist", "EconomistService")(proxy=proxy),
+        ),
+        (
+            "reuters",
+            ReutersConfig,
+            lambda proxy, cfg: _lazy("services.reuters", "ReutersService")(proxy=proxy),
+        ),
+        (
+            "bloomberg",
+            BloombergConfig,
+            lambda proxy, cfg: _lazy("services.bloomberg", "BloombergService")(proxy=proxy),
+        ),
+        (
+            "quora",
+            QuoraConfig,
+            lambda proxy, cfg: _lazy("services.quora", "QuoraService")(
+                proxy=proxy, flaresolverr_url=cfg.FLARESOLVERR_URL
+            ),
+        ),
+        (
+            "tds",
+            TdsConfig,
+            lambda proxy, cfg: _lazy("services.tds", "TdsService")(
+                proxy=proxy, mdream_url=cfg.MDREAM_URL
+            ),
+        ),
+    ]
 
+    for name, config_cls, factory in service_table:
+        cfg = config_cls()
+        if not cfg.ENABLED:
+            continue
+        resolver.register(name, factory(proxy, cfg))
+        logger.info(f"{name} service registered")
+
+    # NYT: gated on the signing key being present, not just the env flag.
     nyt_cfg = NytConfig()
     if nyt_cfg.ENABLED:
         from freedium_library.services.nyt import NytService
@@ -148,53 +206,6 @@ def build_service_resolver(
             logger.info("NYT service registered (egress via WARP)")
         else:
             logger.warning("NYT_ENABLED but NYT_SIGNING_KEY missing/invalid — NYT not registered")
-
-    if WapoConfig().ENABLED:
-        from freedium_library.services.wapo import WapoService
-
-        resolver.register("wapo", WapoService())
-        logger.info("WaPo service registered")
-
-    if FtConfig().ENABLED:
-        from freedium_library.services.ft import FtService
-
-        resolver.register("ft", FtService())
-        logger.info("FT service registered")
-
-    if EconomistConfig().ENABLED:
-        from freedium_library.services.economist import EconomistService
-
-        resolver.register("economist", EconomistService(proxy=proxy))
-        logger.info("Economist service registered")
-
-    if ReutersConfig().ENABLED:
-        from freedium_library.services.reuters import ReutersService
-
-        resolver.register("reuters", ReutersService(proxy=proxy))
-        logger.info("Reuters service registered")
-
-    if BloombergConfig().ENABLED:
-        from freedium_library.services.bloomberg import BloombergService
-
-        resolver.register("bloomberg", BloombergService(proxy=proxy))
-        logger.info("Bloomberg service registered")
-
-    if QuoraConfig().ENABLED:
-        from freedium_library.services.quora import QuoraService
-
-        quora_cfg = QuoraConfig()
-        resolver.register(
-            "quora",
-            QuoraService(proxy=proxy, flaresolverr_url=quora_cfg.FLARESOLVERR_URL),
-        )
-        logger.info("Quora service registered")
-
-    if TdsConfig().ENABLED:
-        from freedium_library.services.tds import TdsService
-
-        tds_cfg = TdsConfig()
-        resolver.register("tds", TdsService(proxy=proxy, mdream_url=tds_cfg.MDREAM_URL))
-        logger.info("TDS service registered")
 
     if MediumConfig().ENABLED:
         if medium_service is None:
