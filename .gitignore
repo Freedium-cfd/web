@@ -178,3 +178,4 @@ postgres/
 # host-only monitor secrets (Telegram token/chat id)
 monitor.env
 e2e/node_modules/
+new-web/.logs/
