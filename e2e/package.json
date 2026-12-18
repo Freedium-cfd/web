@@ -1,0 +1,12 @@
+{
+	"name": "freedium-e2e",
+	"private": true,
+	"description": "E2E smoke tests for Freedium production. Self-contained — does not touch new-web/package.json.",
+	"type": "module",
+	"scripts": {
+		"test": "node run.mjs"
+	},
+	"devDependencies": {
+		"playwright-core": "^1.65.2"
+	}
+}
