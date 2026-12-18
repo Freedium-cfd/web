@@ -128,5 +128,11 @@ export const load: PageServerLoad = async () => {
 		};
 	});
 
+	// Home is a live feed — short cache, but enough to shield the origin from
+	// repeat hits and let the edge HAProxy cache serve the hot page.
+	setHeaders({
+		"cache-control": "public, max-age=300, stale-while-revalidate=600",
+	});
+
 	return { streamed, unlockedCount };
 };
