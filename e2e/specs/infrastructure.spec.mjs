@@ -1,8 +1,10 @@
 /** Infrastructure: cache headers, compression, health endpoints. */
 export async function run({ page, BASE_URL, expect }) {
 	// Article pages: 1h cache + SWR (propagates rendering fixes within the hour).
-	const res = await page.request.get(`${BASE_URL}/`, { maxRedirects: 0, ignoreHTTPSErrors: true });
-	expect.truthy([200, 301, 302, 304, 503].includes(res.status()), "home reachable (503 = origin down, tolerated)");
+	// Follow redirects — the unredirected hop (http→https / trailing slash) has
+	// no cache-control of its own.
+	const res = await page.request.get(`${BASE_URL}/`, { ignoreHTTPSErrors: true, maxRedirects: 5 });
+	expect.truthy([200, 304, 503].includes(res.status()), "home reachable (503 = origin down, tolerated)");
 	if (res.status() === 503) {
 		console.log("  (origin down — skipping header asserts)");
 		return;

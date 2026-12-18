@@ -60,7 +60,9 @@ async def _load_iframe_payload(iframe_id: str, cache: Any) -> dict[str, Any]:
 
     payload = await _iframe_payload(html)
     try:
-        await cache.set(iframe_id, json.dumps(payload))
+        # RedisTTLCache serializes itself — passing a pre-dumps string would
+        # double-encode and clients would read back a str, not the payload.
+        await cache.set(iframe_id, payload)
     except Exception:  # noqa: BLE001
         pass
     return payload
