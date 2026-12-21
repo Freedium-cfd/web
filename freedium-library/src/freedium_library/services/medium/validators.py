@@ -96,6 +96,18 @@ class _MediumServiceURLValidator:
             # Not a valid URL, will be checked as a hash later
             return False
 
+    @staticmethod
+    def _is_medium_family_host(netloc: str) -> bool:
+        """Medium-family hosts where slug-guessing a post id is plausible."""
+        return (
+            netloc == "medium.com"
+            or netloc.endswith(".medium.com")
+            or netloc == "towardsdatascience.com"
+            or netloc.endswith(".towardsdatascience.com")
+            or netloc == "blog.google"
+            or netloc.endswith(".blog.google")
+        )
+
     def _get_short_link_request_params(
         self, short_url_id: str
     ) -> tuple[str, dict[str, Any]]:
@@ -209,6 +221,13 @@ class _MediumServiceURLValidator:
             logger.debug(
                 "We can't determine the URL type. Let's just try to extract the post_id..."
             )
+            # The slug-guessing fallback only makes sense for Medium-family
+            # hosts — a marketwatch/hln.be slug ending in a hex-ish token
+            # would otherwise pass the hash check, get claimed by Medium,
+            # and surface as "soft-blocked egress IP (403)". Non-medium hosts
+            # fall through to other services or the 422 fallthrough.
+            if not self._is_medium_family_host(parsed_netloc):
+                return None
             post_url = parsed_url.path.split("/")[-1]
             post_id = post_url.split("-")[-1]
 

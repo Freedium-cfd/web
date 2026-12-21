@@ -11,6 +11,7 @@ No auth, no signing, no proxy, no geo-block.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 from loguru import logger
@@ -33,12 +34,27 @@ def _format_date(ts: int | None) -> str:
         return ""
 
 
+_BBG_NON_ARTICLE_PATH_RE = re.compile(
+    # Video pages, games/embeds, bare region/topic roots and live blogs have
+    # no article body — the lookup API just echoes them back as "external",
+    # which used to surface as a 500 "Could not resolve article ID".
+    r"/(?:news/videos/|videos/|games/|view/|live/|news/\w{5,12}/?$)"
+    r"|/news/(?:asia|europe|americas|africa|middle-east|uk|us|canada|australia|japan|india|china|latin-america)/?$"
+    r"|/(?:asia|europe|americas|africa|middle-east|uk|us|canada|australia|japan|india|china|latin-america)/?$"
+)
+
+
 def _is_bloomberg_url(url: str) -> bool:
     url = _normalize_url(url).lower()
     if not url.startswith(("https://", "http://")):
         return False
     host = url.split("//", 1)[1].split("/", 1)[0].split("?", 1)[0]
-    return host == "www.bloomberg.com" or host == "bloomberg.com"
+    if host not in ("www.bloomberg.com", "bloomberg.com"):
+        return False
+    path = url.split("//", 1)[1].split("/", 1)
+    path = path[1] if len(path) > 1 else ""
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    return not _BBG_NON_ARTICLE_PATH_RE.search("/" + path)
 
 
 class BloombergService(BaseService):

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from freedium_library.services.exceptions import UnsupportedContentError
 from freedium_library.utils.http import CurlRequest
 
 URL_LOOKUP_API = "https://cdn-mobapi.bloomberg.com/wssmobile/v1/urllookup/find"
@@ -38,7 +39,11 @@ async def fetch_article(request: CurlRequest, url: str) -> dict[str, Any]:
 
     internal_id = data.get("resourceId") or data.get("internalID")
     if not internal_id:
-        raise ValueError("Could not resolve Bloomberg article ID from URL.")
+        # The lookup API echoes `{"type": "external", "url": ...}` for URLs it
+        # can't map to a story (videos, games, topic roots) — 422, not 500.
+        raise UnsupportedContentError(
+            "Could not resolve Bloomberg article ID from URL."
+        )
 
     resp2 = await request.aget(
         f"{STORY_API}/{internal_id}",
