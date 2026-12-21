@@ -75,7 +75,31 @@ class EconomistService(BaseService):
 
         markdown = self._frontmatter(data, url) + body_md
         markdown = markdown.replace(_ECO_IMG_PREFIX, "/img/economist/")
-        return markdown.replace(_ECO_IMG_PREFIX2, "/img/economist-static/")
+        markdown = markdown.replace(_ECO_IMG_PREFIX2, "/img/economist-static/")
+
+        # Podcast episodes: append the listenable audio at the bottom. The
+        # GraphQL payload carries podcast { audio { url durationInSeconds } }
+        # (PodcastAudioFragment) — the web page only hides it behind a player.
+        podcast = data.get("podcast") or {}
+        audio = (podcast.get("audio") or {}) if isinstance(podcast, dict) else {}
+        audio_url = audio.get("url", "")
+        if audio_url:
+            duration = audio.get("durationInSeconds")
+            minutes = f"{duration // 60} min" if isinstance(duration, int) and duration else ""
+            show_title = ""
+            show = podcast.get("show") or {}
+            if isinstance(show, dict):
+                show_title = show.get("title", "") or ""
+            listen = ["\n---\n", "## Listen to this episode", ""]
+            listen.append(f'<audio controls preload="none" src="{_esc(audio_url)}"></audio>')
+            meta = " — ".join(p for p in (show_title, minutes) if p)
+            if meta:
+                listen.append(f"\n*{meta} ·* [direct MP3 link]({_esc(audio_url)})")
+            else:
+                listen.append(f"\n[direct MP3 link]({_esc(audio_url)})")
+            markdown += "\n\n".join(listen)
+
+        return markdown
 
     @classmethod
     def _body_to_markdown(cls, body: list[dict[str, Any]]) -> str:
