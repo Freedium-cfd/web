@@ -19,6 +19,15 @@ if TYPE_CHECKING:
 
 
 class MediumServicePathValidator:
+    # Redirect/tracking hosts whose paths are resolved to a Medium URL before
+    # any host check makes sense. Everything else that is not a Medium-family
+    # host is a foreign claim: the hash regex would otherwise match any
+    # URL containing a dash + 8-12 alnum token (marketwatch, hln.be, …) and
+    # surface as "soft-blocked egress IP (403)".
+    TRACKING_NETLOCS = frozenset(
+        {"l.facebook.com", "webcache.googleusercontent.com", "google.com", "12ft.io", "rsci.app.link"}
+    )
+
     def __init__(
         self,
         api_service: MediumApiService,
@@ -29,12 +38,37 @@ class MediumServicePathValidator:
             self.api_service, self.hash_validator
         )
 
+    def _is_foreign_host(self, path: str) -> bool:
+        parsed = urlparse(path)
+        netloc = parsed.netloc
+        if not netloc:
+            # Bare post-id / hash, not a URL.
+            return False
+        netloc = URLProcessor.un_wwwify(netloc)
+        if netloc in self.TRACKING_NETLOCS:
+            return False
+        if (
+            netloc == "medium.com"
+            or netloc.endswith(".medium.com")
+            or netloc == "link.medium.com"
+            or netloc == "towardsdatascience.com"
+            or netloc.endswith(".towardsdatascience.com")
+            or netloc == "blog.google"
+            or netloc.endswith(".blog.google")
+        ):
+            return False
+        return True
+
     def is_valid(self, path: str) -> bool:
+        if self._is_foreign_host(path):
+            return False
         return self.url_validator.is_valid(path) or bool(
             self.hash_validator.extract_hashes(path)
         )
 
     async def ais_valid(self, path: str) -> bool:
+        if self._is_foreign_host(path):
+            return False
         url_valid = await self.url_validator.ais_valid(path)
         return url_valid or bool(self.hash_validator.extract_hashes(path))
 

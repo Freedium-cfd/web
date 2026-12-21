@@ -60,3 +60,27 @@ def test_is_medium_family_host() -> None:
     assert _MediumServiceURLValidator._is_medium_family_host("towardsdatascience.com")
     assert not _MediumServiceURLValidator._is_medium_family_host("www.marketwatch.com")
     assert not _MediumServiceURLValidator._is_medium_family_host("medium.com.evil.io")
+
+
+def test_top_level_foreign_host_gate() -> None:
+    """Marketwatch URL with hash-like tail must not be claimed at any level."""
+    from freedium_library.services.medium.validators import MediumServicePathValidator
+
+    pv = MediumServicePathValidator(api_service=None)
+    assert pv.is_valid("https://www.marketwatch.com/story/some-slug-abc123def456") is False
+
+
+def test_tracking_links_pass_top_level_gate() -> None:
+    from freedium_library.services.medium.validators import MediumServicePathValidator
+
+    pv = MediumServicePathValidator(api_service=None)
+    assert pv._is_foreign_host("https://l.facebook.com/l.php?u=https://medium.com/x") is False
+    assert pv._is_foreign_host("https://rsci.app.link/abc123") is False
+    assert pv._is_foreign_host("https://12ft.io/?q=https://medium.com/x") is False
+
+
+def test_bare_hash_passes_top_level_gate() -> None:
+    from freedium_library.services.medium.validators import MediumServicePathValidator
+
+    pv = MediumServicePathValidator(api_service=None)
+    assert pv.is_valid("abcdef123456") is True
