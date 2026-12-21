@@ -54,12 +54,18 @@ def test_tracking_link_resolution_unaffected() -> None:
     assert resolved == "abcdef123456"
 
 
-def test_is_medium_family_host() -> None:
-    assert _MediumServiceURLValidator._is_medium_family_host("medium.com")
-    assert _MediumServiceURLValidator._is_medium_family_host("inakcf.medium.com")
-    assert _MediumServiceURLValidator._is_medium_family_host("towardsdatascience.com")
-    assert not _MediumServiceURLValidator._is_medium_family_host("www.marketwatch.com")
-    assert not _MediumServiceURLValidator._is_medium_family_host("medium.com.evil.io")
+def test_custom_medium_domains_from_bundled_list() -> None:
+    """Domains from the bundled medium_domains.txt must be claimable."""
+    pv = MediumServicePathValidator(api_service=None)
+    assert not pv._is_foreign_host("https://uxplanet.org/some-title-abcdef123456")
+    assert not pv._is_foreign_host("https://blog.det.life/another-post-0a1b2c3d4e5f")
+    assert not pv._is_foreign_host("https://infosecwriteups.com/post-abcdef123456")
+    # towardsdatascience left Medium (non_active list) but still claims.
+    assert not pv._is_foreign_host("https://towardsdatascience.com/post-abcdef123456")
+    # Subdomains of listed domains claim too (medium.datadriveninvestor.com).
+    assert not pv._is_foreign_host("https://medium.datadriveninvestor.com/x-abcdef123456")
+    # Evil sibling: medium.com.evil.io must NOT claim.
+    assert pv._is_foreign_host("https://medium.com.evil.io/x-abcdef123456")
 
 
 def test_top_level_foreign_host_gate() -> None:

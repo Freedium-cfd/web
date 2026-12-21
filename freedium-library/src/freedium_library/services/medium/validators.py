@@ -28,6 +28,27 @@ class MediumServicePathValidator:
         {"l.facebook.com", "webcache.googleusercontent.com", "google.com", "12ft.io", "rsci.app.link"}
     )
 
+    # Canonical custom-publication domains, loaded from the bundled list
+    # maintained alongside the static tests (medium_domains.txt) — NOT a
+    # hardcoded guess. towardsdatascience.com lives in
+    # non_active_medium_domains.txt (left Medium) but still serves Medium-
+    # hosted content, so both files count as claimable.
+    _DOMAIN_FILES = ("medium_domains.txt", "non_active_medium_domains.txt")
+
+    @classmethod
+    def _load_medium_domains(cls) -> frozenset[str]:
+        import os
+
+        base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+        domains: set[str] = {"medium.com", "link.medium.com"}
+        for filename in cls._DOMAIN_FILES:
+            try:
+                with open(os.path.join(base, filename), "r") as f:
+                    domains.update(line.strip().lower() for line in f if line.strip())
+            except OSError as exc:
+                logger.warning(f"Failed to load {filename}: {exc!r}")
+        return frozenset(domains)
+
     def __init__(
         self,
         api_service: MediumApiService,
@@ -37,6 +58,7 @@ class MediumServicePathValidator:
         self.url_validator = _MediumServiceURLValidator(
             self.api_service, self.hash_validator
         )
+        self._medium_domains = self._load_medium_domains()
 
     def _is_foreign_host(self, path: str) -> bool:
         parsed = urlparse(path)
@@ -44,16 +66,12 @@ class MediumServicePathValidator:
         if not netloc:
             # Bare post-id / hash, not a URL.
             return False
-        netloc = URLProcessor.un_wwwify(netloc)
+        netloc = URLProcessor.un_wwwify(netloc).lower()
         if netloc in self.TRACKING_NETLOCS:
             return False
         if (
-            netloc == "medium.com"
+            netloc in self._medium_domains
             or netloc.endswith(".medium.com")
-            or netloc == "link.medium.com"
-            or netloc == "towardsdatascience.com"
-            or netloc.endswith(".towardsdatascience.com")
-            or netloc == "blog.google"
             or netloc.endswith(".blog.google")
         ):
             return False
