@@ -149,32 +149,58 @@ class EconomistService(BaseService):
 
     @staticmethod
     def _annotated_text(comp: dict[str, Any]) -> str:
-        """Render ParagraphComponent with annotations (links, bold, italic)."""
+        """Render ParagraphComponent with annotations (links, bold, italic).
+
+        Boundary-event walker over the ORIGINAL text. The old reverse-splice
+        approach corrupted overlapping spans (Economist sends bold AND italic
+        with identical ranges — often a range longer than the text) into
+        garbage like `_Guests and hosts:_s:**`. Nested spans now emit proper
+        markers: bold outer, italic inner → `**_text_**`. Unknown annotation
+        types (drop_caps, scaps) are skipped."""
         text = comp.get("text", "")
         annotations = comp.get("annotations") or []
         if not annotations:
             return text
-        # Apply annotations in reverse order (so indices stay valid).
-        sorted_anns = sorted(annotations, key=lambda a: a.get("index", 0), reverse=True)
-        chars = list(text)
-        for ann in sorted_anns:
+
+        # Annotation → markdown marker pair. Order at a shared boundary:
+        # opens outermost→innermost (bold, italic, link), closes reversed
+        # (link, italic, bold) → `**_[text](href)_**`.
+        opens: dict[int, list[tuple[int, str]]] = {}
+        closes: dict[int, list[tuple[int, str]]] = {}
+
+        for ann in annotations:
             atype = ann.get("type", "")
-            idx = ann.get("index", 0)
-            length = ann.get("length", 0)
-            end = idx + length
-            segment = text[idx:end]
-            attrs = {a["name"]: a["value"] for a in ann.get("attributes") or [] if "name" in a and "value" in a}
-            if atype == "link":
-                href = attrs.get("href", "")
-                replacement = f"[{segment}]({href})" if href else segment
-            elif atype == "bold":
-                replacement = f"**{segment}**"
-            elif atype == "italic":
-                replacement = f"_{segment}_"
-            else:
+            idx = max(0, min(int(ann.get("index", 0)), len(text)))
+            length = int(ann.get("length", 0))
+            end = max(idx, min(idx + length, len(text)))
+            if end <= idx:
                 continue
-            chars[idx:end] = list(replacement)
-        return "".join(chars)
+            if atype == "bold":
+                opens.setdefault(idx, []).append((0, "**"))
+                closes.setdefault(end, []).append((0, "**"))
+            elif atype == "italic":
+                opens.setdefault(idx, []).append((1, "_"))
+                closes.setdefault(end, []).append((1, "_"))
+            elif atype == "link":
+                attrs = {
+                    a["name"]: a["value"]
+                    for a in ann.get("attributes") or []
+                    if "name" in a and "value" in a
+                }
+                href = attrs.get("href", "")
+                if href:
+                    opens.setdefault(idx, []).append((2, "["))
+                    closes.setdefault(end, []).append((2, f"]({href})"))
+
+        out: list[str] = []
+        for pos in range(len(text) + 1):
+            for _order, marker in sorted(closes.get(pos, []), reverse=True):
+                out.append(marker)
+            for _order, marker in sorted(opens.get(pos, [])):
+                out.append(marker)
+            if pos < len(text):
+                out.append(text[pos])
+        return "".join(out)
 
     @staticmethod
     def _frontmatter(data: dict[str, Any], url: str) -> str:
